@@ -59,6 +59,11 @@ A manual backtesting and live trading system for Indian markets (NSE/BSE).
 
 ## Safety Rules
 
+### Never change existing behaviour without approval (user rule — highest priority)
+- **Never change existing behaviour or systems without the user's explicit approval.** New features go in new files/modules.
+- Any edit to an existing file (engine, store, strategies registry, UI, configs, docs) must be proposed and approved first, one edit at a time.
+- Keep changes local — do not commit or push unless the user asks.
+
 ### High-Risk Areas (always do impact analysis first)
 
 - **`sessionStore.ts` store actions** — consumed by almost every component
