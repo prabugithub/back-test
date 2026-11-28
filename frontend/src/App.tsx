@@ -23,6 +23,7 @@ import { PerformanceDashboard } from './components/PerformanceDashboard';
 import { AutoBacktestPanel } from './components/AutoBacktestPanel';
 import { PageNavTabs, type ActivePage } from './components/PageNavTabs';
 import { StructureStatsPage } from './components/StructureStatsPage';
+import { CandleStatsPage } from './components/CandleStatsPage';
 
 const queryClient = new QueryClient();
 
@@ -173,6 +174,11 @@ function App() {
               {visitedPages.has('structureStats') && (
                 <div style={{ display: activePage === 'structureStats' ? undefined : 'none' }}>
                   <StructureStatsPage onNavigate={navigateTo} />
+                </div>
+              )}
+              {visitedPages.has('candleStats') && (
+                <div style={{ display: activePage === 'candleStats' ? undefined : 'none' }}>
+                  <CandleStatsPage onNavigate={navigateTo} />
                 </div>
               )}
               {visitedPages.has('backtest') && (

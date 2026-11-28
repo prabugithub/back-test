@@ -916,6 +916,69 @@ This page gives descriptive statistics of the pivot structure classifier, coveri
 
 Swing points are rebuilt from the whole episode. The classifier caps its window at *Max pivots / segment*, but the statistics are not capped. Headless check: `npx tsx scripts/structureStats.ts` checks that bars sum to the candle count and that the episode count equals the number of segment ids, then prints the same tables.
 
+### Candle Statistics page (Candles tab)
+
+**Component:** `CandleStatsPage.tsx`, the **Candles** tab in [PageNavTabs](#cross-page-navigation-pagenavtabs). **Logic:** `utils/candleStats/stats.ts` (`computeCandleMetrics`, `computeOutcomes`, `summarizeOutcomes`, `dist`, `histogram`, `wilson`, `deOverlap`, `streaks`, `clustering`, `groupBy`).
+
+This page gives descriptive statistics of the loaded candles themselves (not trade results): how big they are, how many are dojis or big candles, and what price did after them. It is read-only. Every control is saved per browser in `localStorage['candleStats.filter']`.
+
+- **Units:** *% of price* (default; candle ÷ its open × 100, so 2015 and 2025 NIFTY compare), *× avg range* (candle ÷ mean range of the baseline bars before it, which also removes volatility regimes), or *Points*. *Size by* picks Range (high − low) or Body (|close − open|) for the size filter and histogram.
+- **Header controls:**
+  - **Doji ≤ x% body** (default 10): a candle with body ≤ x% of its range is a doji, counted apart from bull and bear.
+  - **Baseline bars** (blank = Session Settings → Climax Lookback).
+  - **Look-ahead bars** (blank = Climax Reversal Window).
+  - **Stop at session end:** the look-ahead window ends at the session close.
+  - **De-overlap:** outcome stats skip a candle inside the previous counted candle's window, so clusters count once.
+  - **Stop at replay bar:** nothing past `currentIndex` is read.
+- **Filter bar:**
+  - Direction: All / Bull / Bear / Doji.
+  - Structure: the causal market-structure label at the candle (All / Up / Down / Range).
+  - Size min–max in the current unit (min inclusive, max exclusive).
+  - Year range.
+- **More filters** (collapsible, with an active-filter count and *clear these*):
+  - **Prior run** = consecutive same-colour candles ending just before the candle. A doji ends a run, and so does a new session on intraday data. Filters:
+    - *Candle vs run*: Any, Against run (the candle is the opposite colour, i.e. a reversal candle), or With run.
+    - *Run candles* min–max.
+    - *Run move* min–max, as % of price from the first open to the last close.
+  - **Candle shape:**
+    - Pattern chips, where each candle gets the first match in this order: Bull engulfing, Bear engulfing, Outside bar, Inside bar, Hammer (lower wick ≥ 60% of range), Shooting star (upper wick ≥ 60%), Doji, Plain.
+    - Min–max for body ÷ range, upper wick, lower wick and close location, each as % of the candle's range.
+  - **What happened after (hindsight):**
+    - Outcome chips: Breakout, Climax, Pause, Reversal, Undecided.
+    - *Bars to it* min–max: bars to the breakout or reversal.
+    - *Reversal* min–max: % move against the candle within the window (MAE).
+    - *Run-up* min–max: % move in its favour (MFE). Both are measured from the close over the whole window, with no stop.
+    - While any hindsight filter is on, an amber banner warns that the outcome numbers then describe candles picked by their future, so they are not an edge.
+  - All range bounds are inclusive and blank means open.
+  - Big-candle rule: range ≥ k × avg (default = Climax Multiple, on the Climax exit's baseline, so the count matches the bars the Climax exit flags), range ≥ x % of price, or top x % by range %.
+- **Census cards:** candles and per session, bull/bear/doji split, big-candle count (per 1,000 bars and per session), size median · IQR-mean · mean · IQR · p95, and the next-bars outcome mix vs the all-size baseline.
+- **Size distribution:** under every other filter, a fixed-width histogram (auto width ≈ p99 / 25, editable; the last bucket is open-ended) with count, %, cumulative %, and each bucket's outcome mix. Clicking a row filters to that bucket.
+- **Bull vs Bear vs Doji** and **Trend vs Range candles:** range, body and wicks (median · IQR-mean · mean · [p25–p75] · p90), body ÷ range, close location, big-candle rate, outcome %, and 1R hit %. Each table ignores its own dimension's filter.
+- **Selected candles → next H bars:**
+  - Outcome % with a 95% Wilson interval, the baseline (direction + structure + year only, so size, run and shape filters are what is tested) and the lift in percentage points.
+  - Bars to breakout / reversal.
+  - Forward close-to-close return at +1/+3/+5/+H bars, in the candle's direction (% and × its range).
+  - *Trade it* table: entry at the close, stop at the candle's far end; share reaching 0.5R / 1R / 2R before the stop, stop rate, MFE / MAE in R.
+- **After big candles:** the outcome mix for bull and bear big candles × any / up / down / range structure, with lift vs all candles of the same direction × structure. Rows under 30 candles are greyed out.
+- **By year:** candles, doji %, median range in points vs %, IQR-mean %, body %, big count and rate, and breakout % (all vs big).
+- **Time of day** (intraday only, 15-min IST slots): median range %, big rate, breakout and reversal %.
+- **Streaks:** P(next bar same colour | a run of exactly k bull / bear bars), for k = 1..6.
+- **Volatility clustering:** P(another big candle within 3 bars | big now) vs the base rate.
+- **Prior run → this candle:** for runs of 1–6 and 7+ candles, the median run %, then for *against* and *with* candles: n, outcome mix, and breakout and reversal % with lift vs the baseline. Clicking a row sets the *Run candles* filter.
+- **Candle patterns:** for each pattern: candles, % of set, outcome mix, each outcome % with lift, 1R %, and median reversal % and run-up %. Clicking a row toggles its chip.
+- **Candles list:** filtered, sortable, first 500. Columns include pattern, prior run (count + colour), run %, bars to the event, reversal % and run-up %. ⌖ jumps to the chart, with the same replay-advance confirm as the Structure page.
+
+**Outcome rules** (look-ahead window = next H bars; a bull candle is read upward, a bear candle downward, and a doji takes the side it closed on). The first deciding close wins:
+
+| Outcome | Definition |
+|---|---|
+| Breakout | A close beyond the candle's extreme in its direction (follow-through). |
+| Reversal | A close beyond the candle's opposite extreme (full reversal). |
+| Climax | Neither, but a close back past the candle's midpoint (≥ 50% retraced, no new extreme). |
+| Pause | Neither, and it held on the candle's side of the midpoint. |
+
+A window cut short by the end of the data or by the replay bar is left undecided and is not counted. A window cut by the session end (with *Stop at session end*) is still classified on its bars. For R, a bar touching both the stop and a target counts as stopped. Headless check: `npx tsx scripts/candleStats.ts [--json src/assets/market-data/nifty5min_data.json]`. It runs fixture outcome / Wilson / de-overlap checks, confirms bull + bear + doji = candles, that the big count equals the `isClimaxBar` count, and that histogram and outcome sums match, then prints the tables.
+
 ## 7. Position Tracking & P&L
 
 **Store:** `sessionStore`  
@@ -1435,7 +1498,7 @@ Full-page overlays (open on demand, `absolute inset-0`, stacked by z-index):
 
 ### Cross-page navigation (`PageNavTabs`)
 
-**Component:** `PageNavTabs.tsx` — a small pill-button switcher (Chart / Trade Log / Backtest / Dashboard / Structure) rendered in the header of every full-page view **and** in the chart page's bottom controls bar, so any of the five pages is reachable directly from any other — not just back to the chart.
+**Component:** `PageNavTabs.tsx` — a small pill-button switcher (Chart / Trade Log / Backtest / Dashboard / Structure / Candles) rendered in the header of every full-page view **and** in the chart page's bottom controls bar, so any of the five pages is reachable directly from any other — not just back to the chart.
 
 - **State:** `App.tsx` owns a single `activePage: ActivePage` plus a `visitedPages: Set<ActivePage>` (`'chart'` always included). `navigateTo(page)` sets both.
 - **Mount-once, hide-don't-unmount:** a page's component only mounts the first time it's visited (`visitedPages.has(page)`), then stays mounted — visibility toggles via a wrapping `style={{ display: activePage === page ? undefined : 'none' }}` instead of conditional `&&` rendering. This means **scroll position, expanded rows, search text, filter selections, and the active sub-tab are preserved** when navigating away and back, instead of resetting on every open (e.g. Trade History's expanded position row, the Performance Dashboard's Detailed Log search box and Dashboard/Entry Analytics/Detailed Log sub-tab, snapshot data already fetched from Firestore).

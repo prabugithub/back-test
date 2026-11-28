@@ -1,8 +1,8 @@
-import { LineChart, ClipboardList, Zap, Activity, BarChart3 } from 'lucide-react';
+import { LineChart, ClipboardList, Zap, Activity, BarChart3, CandlestickChart } from 'lucide-react';
 
 /** Every full-page view the app can switch between. Kept mounted (hidden, not unmounted) once
  * visited so scroll position, filters, expanded rows, etc. survive navigating away and back. */
-export type ActivePage = 'chart' | 'tradeLog' | 'backtest' | 'dashboard' | 'structureStats';
+export type ActivePage = 'chart' | 'tradeLog' | 'backtest' | 'dashboard' | 'structureStats' | 'candleStats';
 
 const PAGES: { key: ActivePage; label: string; icon: React.ReactNode }[] = [
   { key: 'chart', label: 'Chart', icon: <LineChart size={14} /> },
@@ -10,6 +10,7 @@ const PAGES: { key: ActivePage; label: string; icon: React.ReactNode }[] = [
   { key: 'backtest', label: 'Backtest', icon: <Zap size={14} /> },
   { key: 'dashboard', label: 'Dashboard', icon: <Activity size={14} /> },
   { key: 'structureStats', label: 'Structure', icon: <BarChart3 size={14} /> },
+  { key: 'candleStats', label: 'Candles', icon: <CandlestickChart size={14} /> },
 ];
 
 interface PageNavTabsProps {

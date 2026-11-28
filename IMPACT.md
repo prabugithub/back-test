@@ -741,6 +741,15 @@ Follow-up to the `TradeHistoryDialog` full-page conversion above: the four full-
 - **`PlaybackControls` prop changes:** gained `onOpenBacktest?: () => void` (wired to `navigateTo('backtest')` in `App.tsx`), lost the local `showAutoBTPanel` state and its `AutoBacktestPanel` import/render — that component now lives only in `App.tsx`. The Zap/"Auto Backtesting Engine" toolbar button calls `onOpenBacktest?.()` unconditionally (no more click-to-toggle-closed; closing now happens via navigating to a different page).
 - **Ambiguous-selector gotcha for anyone scripting/testing this UI:** because every visited page keeps its own copy of `PageNavTabs` mounted (hidden) in the DOM, a plain `querySelector`/`getByText` for a nav button label (e.g. "Dashboard") can resolve multiple elements — the visible one plus every hidden page's copy. CSS `:has-text`-style ancestor matching also matches hidden descendants' `textContent`, so div-scoping by heading text doesn't disambiguate either. The chart page's own bottom-controls-bar `PageNavTabs` is a further trap: it's never `display:none` (only ever covered by a higher-z-index full-page overlay), so a plain visibility check on it can report "visible" even while a real user's click would land on whatever's actually on top.
 
+### Candle statistics (`utils/candleStats/`, `CandleStatsPage.tsx`, the `'candleStats'` page)
+
+- **Read-only:** it reads `candles`, `currentIndex` and `autoBacktestConfig`, and writes nothing to the store. Jump-to-chart uses `scrollToTime` / `highlightCandle`, and `setCurrentIndex` behind a confirm when the candle is past the replay bar (that runs `checkSLTPHits`, same as the Structure page; disabled in live mode).
+- **Climax exit coupling:** the × avg baseline and the default big-candle rule mirror `isClimaxBar` (`strategies/exits/climax.ts`): mean range of exactly `climaxExitLookback` prior bars, ratio ≥ `climaxExitMultiple`. Look-ahead defaults to `climaxReversalWindow`. **If `isClimaxBar` semantics or the `DEFAULT_CLIMAX_EXIT` keys change, update `computeCandleMetrics` and the page defaults.** `scripts/candleStats.ts` asserts that the two counts match.
+- **Structure context:** `ctx` comes from `getStructureTimeline(candles, config)` (the WeakMap-memoised timeline shared with the Structure page and chart layer). The page assumes one state per bar index.
+- **Timestamps:** accepts seconds or ms. IST day / year / minute use the `istDayIndex` offset (`utils/sessionDay.ts`).
+- **New full-page view:** `ActivePage` gained `'candleStats'` (`PageNavTabs.tsx`) and it is mounted in `App.tsx` with the `visitedPages` + hidden-style pattern.
+- Check: `npx tsx scripts/candleStats.ts` (optionally `--json <local market-data file>`).
+
 ---
 
 ## API Routes (backend)
