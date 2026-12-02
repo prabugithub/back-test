@@ -989,7 +989,11 @@ This page gives descriptive statistics of the loaded candles themselves (not tra
   - **On the chart during review:**
     - **T1 / T2** markers (**B1 / B2** for bottoms) on both tops.
     - A dashed **neckline** from top 1 to the bar that confirmed or broke the pattern, tagged *confirmed* / *broken*. For a pending pattern it ends at top 2.
+    - **Siblings:** other patterns that share the same first top are drawn faintly. Each gets a small **#k** marker on its second top (k = order by second top, #1 = earliest) and a thin dotted neckline tagged with its stage. When there are siblings, the main marks read **B1 ×N** and **B2 #k**, and the navigator label adds "B1 shared by N patterns (this is #k)".
     - Drawings are clipped to the revealed candles, and they disappear when the review ends. The amber highlight on the second top is unchanged.
+  - **Overlapping patterns.** One first top often pairs with several later second tops: any later swing at a similar level counts, as long as nothing in between went beyond it. On NIFTY 15m, 65% of tops and 56% of bottoms share their first top with another pattern, and 95% overlap another pattern in time.
+    - The list's **Same 1st** column shows how many patterns share this first top and this one's #k. **Overlaps** counts the other same-kind patterns whose first → second top span overlaps this one. Both are counted over all years.
+    - **One per first top** (checkbox next to the kind toggle, off by default) keeps only the earliest second top for each first top. The summary, by-year table and list then count each first top once (NIFTY 15m: tops 1,703 → 999, bottoms 1,496 → 992; target rate 53% → 58% for tops, 58% → 60% for bottoms). The chart review still shows the dropped siblings faintly. Detection, and what the exits and guard see, are unchanged.
   - On NIFTY 15m with the default settings: 3,199 patterns; 21% of tops and 28% of bottoms confirm. Of the confirmed ones, 53% / 58% reach the measured move first. Check: `npx tsx scripts/doublePatternStats.ts <market-data json>`.
 - **Time of day** (intraday only, 15-min IST slots): median range %, big rate, breakout and reversal %.
 - **Streaks:** P(next bar same colour | a run of exactly k bull / bear bars), for k = 1..6.

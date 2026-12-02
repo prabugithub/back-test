@@ -9,7 +9,7 @@
 
 import type { IChartApi, ISeriesApi, SeriesType } from 'lightweight-charts';
 import type { Candle } from '../../types';
-import type { ReviewOverlay } from '../../stores/chartReviewStore';
+import type { ReviewLine, ReviewOverlay } from '../../stores/chartReviewStore';
 
 /** Index range [a, b] of the candles with from ≤ timestamp ≤ to, or null. */
 function span(candles: readonly Candle[], from: number, to: number): [number, number] | null {
@@ -38,46 +38,54 @@ export function drawReviewOverlay(
 
   ctx.save();
 
-  // ── Level line (e.g. neckline) ──
-  if (overlay.line) {
-    const r = span(candles, overlay.line.from, overlay.line.to);
+  // ── Level lines (e.g. necklines): faint context lines first, the main line on top ──
+  const lines: ReviewLine[] = [...(overlay.lines ?? []), ...(overlay.line ? [overlay.line] : [])];
+  for (const ln of lines) {
+    const r = span(candles, ln.from, ln.to);
     const x1 = r ? xOf(r[0]) : null, x2 = r ? xOf(r[1]) : null;
-    const y = series.priceToCoordinate(overlay.line.price);
-    if (x1 !== null && x2 !== null && y !== null) {
-      ctx.strokeStyle = overlay.line.color;
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([6, 4]);
-      ctx.beginPath();
-      ctx.moveTo(Math.min(x1, x2) - pad, y);
-      ctx.lineTo(Math.max(x1, x2) + pad, y);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = overlay.line.color;
-      ctx.font = 'bold 10px Inter, sans-serif';
+    const y = series.priceToCoordinate(ln.price);
+    if (x1 === null || x2 === null || y === null) continue;
+    ctx.globalAlpha = ln.faint ? 0.45 : 1;
+    ctx.strokeStyle = ln.color;
+    ctx.lineWidth = ln.faint ? 1 : 1.5;
+    ctx.setLineDash(ln.faint ? [2, 3] : [6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(Math.min(x1, x2) - pad, y);
+    ctx.lineTo(Math.max(x1, x2) + pad, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (ln.label) {
+      ctx.fillStyle = ln.color;
+      ctx.font = `${ln.faint ? '' : 'bold '}10px Inter, sans-serif`;
       ctx.textAlign = 'left';
-      ctx.fillText(overlay.line.label, Math.max(x1, x2) + pad + 4, y + 3);
+      ctx.fillText(ln.label, Math.max(x1, x2) + pad + 4, y + 3);
     }
   }
+  ctx.globalAlpha = 1;
 
-  // ── Point marks (triangle pointing at the candle's high / low + label) ──
-  for (const m of overlay.marks ?? []) {
+  // ── Point marks (triangle pointing at the candle's high / low + label); faint ones first ──
+  const marks = [...(overlay.marks ?? [])].sort((a, b) => Number(!!b.faint) - Number(!!a.faint));
+  for (const m of marks) {
     const r = span(candles, m.time, m.time);
     const x = r ? xOf(r[0]) : null;
     const y = series.priceToCoordinate(m.price);
     if (x === null || y === null) continue;
+    const s = m.faint ? 0.7 : 1;            // faint marks are smaller
     const dir = m.above ? -1 : 1;           // canvas y grows downward
     const tip = y + dir * 6;
+    ctx.globalAlpha = m.faint ? 0.5 : 1;
     ctx.fillStyle = m.color;
     ctx.beginPath();
     ctx.moveTo(x, tip);
-    ctx.lineTo(x - 6, tip + dir * 10);
-    ctx.lineTo(x + 6, tip + dir * 10);
+    ctx.lineTo(x - 6 * s, tip + dir * 10 * s);
+    ctx.lineTo(x + 6 * s, tip + dir * 10 * s);
     ctx.closePath();
     ctx.fill();
-    ctx.font = 'bold 11px Inter, sans-serif';
+    ctx.font = `bold ${m.faint ? 10 : 11}px Inter, sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(m.label, x, m.above ? tip - 14 : tip + 24);
+    ctx.fillText(m.label, x, m.above ? tip - 10 * s - 4 : tip + 10 * s + 14);
   }
+  ctx.globalAlpha = 1;
 
   ctx.restore();
 }

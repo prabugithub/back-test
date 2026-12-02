@@ -31,8 +31,40 @@ interface Props {
 
 export function DoublePatternsSection({ candles, config, end, yearOf, yearPass, onReview }: Props) {
   const [kind, setKind] = useState<KindF>('all');
+  // One pattern per first top: keep only the earliest second top for each (kind, top 1), so the
+  // tables stop counting the same first top several times.
+  const [onePerFirst, setOnePerFirst] = useState(false);
   const { patterns, settings } = useMemo(() => findDoublePatterns(candles, config, end), [candles, config, end]);
-  const inYears = useMemo(() => patterns.filter(p => yearPass(p.top2)), [patterns, yearPass]);
+
+  // Sibling groups: every pattern (all years, ignoring the toggle) sharing a kind + first top,
+  // ordered by second top. #k in the UI = position in this group.
+  const groups = useMemo(() => {
+    const g = new Map<string, DoublePattern[]>();
+    for (const p of patterns) { const k = `${p.kind}:${p.top1}`; let a = g.get(k); if (!a) g.set(k, a = []); a.push(p); }
+    for (const a of g.values()) a.sort((x, y) => x.top2 - y.top2);
+    return g;
+  }, [patterns]);
+  const groupOf = (p: DoublePattern) => groups.get(`${p.kind}:${p.top1}`) ?? [p];
+
+  // Other same-kind patterns overlapping [top 1, top 2] in time (siblings included).
+  const overlaps = useMemo(() => {
+    const out = new Map<DoublePattern, number>();
+    for (const kd of ['top', 'bottom'] as const) {
+      const ps = patterns.filter(p => p.kind === kd).sort((a, b) => a.top1 - b.top1);
+      for (let a = 0; a < ps.length; a++) {
+        let n = 0;
+        for (let b = 0; b < ps.length; b++) {
+          if (ps[b].top1 > ps[a].top2) break;          // sorted by top1: nothing later overlaps
+          if (b !== a && ps[b].top2 >= ps[a].top1) n++;
+        }
+        out.set(ps[a], n);
+      }
+    }
+    return out;
+  }, [patterns]);
+
+  const pool = useMemo(() => (onePerFirst ? [...groups.values()].map(g => g[0]) : patterns), [onePerFirst, groups, patterns]);
+  const inYears = useMemo(() => pool.filter(p => yearPass(p.top2)), [pool, yearPass]);
   const shown = useMemo(() => (kind === 'all' ? inYears : inYears.filter(p => p.kind === kind)), [inYears, kind]);
 
   const kindRows = useMemo(() => [
@@ -52,10 +84,14 @@ export function DoublePatternsSection({ candles, config, end, yearOf, yearPass, 
   const labelOf = (i: number) => {
     const p = byTop2.get(i);
     if (!p) return 'Double top / bottom';
-    return `Double ${p.kind} · ${p.stage}${p.result ? ` → ${p.result}` : ''} · height ${f(p.heightPct)}%`;
+    const g = groupOf(p);
+    const tag = p.kind === 'top' ? 'T' : 'B';
+    const shared = g.length > 1 ? ` · ${tag}1 shared by ${g.length} patterns (this is #${g.indexOf(p) + 1})` : '';
+    return `Double ${p.kind} · ${p.stage}${p.result ? ` → ${p.result}` : ''} · height ${f(p.heightPct)}%${shared}`;
   };
   // Chart drawings per pattern: T1 / T2 (B1 / B2) marks and the neckline from top 1 to the bar
-  // that confirmed / broke the pattern (to top 2 while still pending).
+  // that confirmed / broke the pattern (to top 2 while still pending). Sibling patterns on the
+  // same first top are drawn faint: their second top (#k) and their neckline.
   const overlayOf = (i: number): ReviewOverlay | undefined => {
     const p = byTop2.get(i);
     if (!p) return undefined;
@@ -63,15 +99,21 @@ export function DoublePatternsSection({ candles, config, end, yearOf, yearPass, 
     const top = p.kind === 'top';
     const color = top ? '#be123c' : '#047857';
     const tag = top ? 'T' : 'B';
+    const g = groupOf(p);
+    const k = g.indexOf(p) + 1;
+    const neckEnd = (q: DoublePattern) => ts(q.stageBar >= 0 ? q.stageBar : q.top2);
+    const sibs = g.filter(q => q !== p);
     return {
       marks: [
-        { time: ts(p.top1), price: p.price1, label: `${tag}1`, above: top, color },
-        { time: ts(p.top2), price: p.price2, label: `${tag}2`, above: top, color },
+        { time: ts(p.top1), price: p.price1, label: g.length > 1 ? `${tag}1 ×${g.length}` : `${tag}1`, above: top, color },
+        { time: ts(p.top2), price: p.price2, label: g.length > 1 ? `${tag}2 #${k}` : `${tag}2`, above: top, color },
+        ...sibs.map(q => ({ time: ts(q.top2), price: q.price2, label: `#${g.indexOf(q) + 1}`, above: top, color, faint: true })),
       ],
       line: {
-        from: ts(p.top1), to: ts(p.stageBar >= 0 ? p.stageBar : p.top2), price: p.neck, color: '#475569',
+        from: ts(p.top1), to: neckEnd(p), price: p.neck, color: '#475569',
         label: `neck${p.stage === 'confirmed' ? ' · confirmed' : p.stage === 'broken' ? ' · broken' : ''}`,
       },
+      lines: sibs.map(q => ({ from: ts(q.top1), to: neckEnd(q), price: q.neck, color: '#64748b', faint: true, label: `#${g.indexOf(q) + 1} ${q.stage}` })),
     };
   };
   const review = (startAt: number) => onReview(list.map(p => p.top2), startAt, labelOf, overlayOf);
@@ -86,6 +128,11 @@ export function DoublePatternsSection({ candles, config, end, yearOf, yearPass, 
               className={`px-2.5 py-1 rounded border ${kind === k ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}>{l}</button>
           ))}
         </div>
+        <label className="flex items-center gap-1 text-slate-600 cursor-pointer"
+          title="Many patterns share their first top / bottom (one B1 paired with several later B2s). On: keep only the earliest second top for each first top, so the tables count each first top once. The chart review still shows the siblings faintly.">
+          <input type="checkbox" checked={onePerFirst} onChange={e => setOnePerFirst(e.target.checked)} />
+          One per first top
+        </label>
         <span className="text-slate-400" title="Session Settings → Climax exit hooks. The same values drive the Climax Profit / Reversal exits and the Double Top Guard.">
           Session Settings: gap {settings.minGap}–{settings.maxGap} bars · tol {settings.tolFrac} × height · strong reversal {settings.reversalFrac} × depth
         </span>
@@ -105,7 +152,12 @@ export function DoublePatternsSection({ candles, config, end, yearOf, yearPass, 
       <div className="overflow-x-auto bg-white border border-slate-200 rounded-lg max-h-[420px] overflow-y-auto">
         <table className="w-full text-xs">
           <thead className="bg-slate-50 border-b border-slate-200 sticky top-0">
-            <tr>{['', 'Kind', 'Top / bottom 1', 'Top / bottom 2', 'Gap', 'Prices (1 · 2 · neck)', 'Height', 'Tol used', 'Stage', 'Strong rev.', 'Result', 'MFE'].map(h => <th key={h} className={TH}>{h}</th>)}</tr>
+            <tr>
+              {['', 'Kind', 'Top / bottom 1', 'Top / bottom 2', 'Gap'].map(h => <th key={h} className={TH}>{h}</th>)}
+              <th className={TH} title="How many patterns (all years) share this first top / bottom, and this pattern's place among them by second top (#1 = earliest)">Same 1st</th>
+              <th className={TH} title="Other patterns of the same kind (all years) whose span overlaps this one's first → second top">Overlaps</th>
+              {['Prices (1 · 2 · neck)', 'Height', 'Tol used', 'Stage', 'Strong rev.', 'Result', 'MFE'].map(h => <th key={h} className={TH}>{h}</th>)}
+            </tr>
           </thead>
           <tbody>
             {list.slice(0, LIST_MAX).map(p => (
@@ -115,6 +167,8 @@ export function DoublePatternsSection({ candles, config, end, yearOf, yearPass, 
                 <td className="p-2 font-mono whitespace-nowrap">{time(p.top1)}</td>
                 <td className="p-2 font-mono whitespace-nowrap">{time(p.top2)}</td>
                 <td className="p-2 font-mono">{p.top2 - p.top1}</td>
+                <td className="p-2 font-mono">{(() => { const g = groupOf(p); return g.length > 1 ? <span>{g.length} <span className="text-slate-400">#{g.indexOf(p) + 1}</span></span> : <span className="text-slate-300">1</span>; })()}</td>
+                <td className={`p-2 font-mono ${(overlaps.get(p) ?? 0) === 0 ? 'text-slate-300' : ''}`}>{overlaps.get(p) ?? 0}</td>
                 <td className="p-2 font-mono whitespace-nowrap">{f(p.price1)} · {f(p.price2)} · {f(p.neck)}</td>
                 <td className="p-2 font-mono">{f(p.heightPct)}%</td>
                 <td className="p-2 font-mono">{f(p.tolUsed)}</td>

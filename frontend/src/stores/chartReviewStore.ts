@@ -25,11 +25,16 @@ export interface ReviewItem {
 /** Chart drawings for one review item. Times are candle timestamps; anything outside the
  *  revealed candles is clipped (a mark whose candle is not revealed is skipped). */
 export interface ReviewOverlay {
-  /** Point markers on a candle's high (above) or low (below). */
-  marks?: { time: number; price: number; label: string; above: boolean; color: string }[];
+  /** Point markers on a candle's high (above) or low (below). `faint` = context (e.g. a
+   *  sibling pattern), drawn smaller and translucent. */
+  marks?: { time: number; price: number; label: string; above: boolean; color: string; faint?: boolean }[];
   /** Horizontal level from one candle to another (e.g. a neckline). */
-  line?: { from: number; to: number; price: number; label: string; color: string };
+  line?: ReviewLine;
+  /** Extra levels, e.g. the necklines of sibling patterns (usually `faint`). */
+  lines?: ReviewLine[];
 }
+
+export interface ReviewLine { from: number; to: number; price: number; label: string; color: string; faint?: boolean }
 
 interface ChartReviewState {
   active: boolean;
