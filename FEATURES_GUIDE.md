@@ -931,6 +931,9 @@ This page gives descriptive statistics of the loaded candles themselves (not tra
 
 - **Units:** *% of price* (default; candle ÷ its open × 100, so 2015 and 2025 NIFTY compare), *× avg range* (candle ÷ mean range of the baseline bars before it, which also removes volatility regimes), or *Points*. *Size by* picks Range (high − low) or Body (|close − open|) for the size filter and histogram.
 - **Header controls:**
+  - **Year** (first control): **All** or one year. Once a year is picked, an optional **to** end year turns it into a custom range (*only* = that year alone).
+    - Picking a new start year selects that year alone, unless a range is set whose end is still after the new start.
+    - It uses the same saved Years filter (`yearFrom` / `yearTo`) as before, so saved filters carry over. A saved filter with only an end year shows as starting at the first year.
   - **Doji ≤ x% body** (default 10): a candle with body ≤ x% of its range is a doji, counted apart from bull and bear.
   - **Baseline bars** (blank = Session Settings → Climax Lookback).
   - **Look-ahead bars** (blank = Climax Reversal Window).
@@ -941,7 +944,6 @@ This page gives descriptive statistics of the loaded candles themselves (not tra
   - Direction: All / Bull / Bear / Doji.
   - Structure: the causal market-structure label at the candle (All / Up / Down / Range).
   - Size min–max in the current unit (min inclusive, max exclusive).
-  - Year range.
 - **More filters** (collapsible, with an active-filter count and *clear these*):
   - **Prior run** = consecutive same-colour candles ending just before the candle. A doji ends a run, and so does a new session on intraday data. Filters:
     - *Candle vs run*: Any, Against run (the candle is the opposite colour, i.e. a reversal candle), or With run.
@@ -978,6 +980,10 @@ This page gives descriptive statistics of the loaded candles themselves (not tra
   - **After confirmation**, within Max Gap bars, entry at the confirm close, stop beyond the **higher** top, target = neckline − height (measured move): **target** / **failed** (a bar touching both counts as failed) / **open**. **Cut** = the window runs past the data end or replay bar, and is left out of the percentages.
   - Tables: by kind (tops, bottoms, both) and by year, with median bars to confirm and to result, height %, gap, and MFE in R. The All / Tops / Bottoms toggle drives the by-year table and the list.
   - List (newest first, 300 shown): both tops' times, gap, prices, height, tolerance used, stage, strong reversal, result and MFE. ⌖ / **Review all** steps through the patterns on the chart (each stop is the second top) with the chart review navigator.
+  - **On the chart during review:**
+    - **T1 / T2** markers (**B1 / B2** for bottoms) on both tops.
+    - A dashed **neckline** from top 1 to the bar that confirmed or broke the pattern, tagged *confirmed* / *broken*. For a pending pattern it ends at top 2.
+    - Drawings are clipped to the revealed candles, and they disappear when the review ends. The amber highlight on the second top is unchanged.
   - On NIFTY 15m with the default settings: 3,199 patterns; 21% of tops and 28% of bottoms confirm. Of the confirmed ones, 53% / 58% reach the measured move first. Check: `npx tsx scripts/doublePatternStats.ts <market-data json>`.
 - **Time of day** (intraday only, 15-min IST slots): median range %, big rate, breakout and reversal %.
 - **Streaks:** P(next bar same colour | a run of exactly k bull / bear bars), for k = 1..6.

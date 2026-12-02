@@ -17,6 +17,7 @@ import { getStructureSegments, getSwingPointsAt, getTrendlinesAt, resolveTrendli
 import { drawMarketStructure } from './chart/drawMarketStructure';
 import { drawTrendlines } from './chart/drawTrendlines';
 import { drawMajorSwings } from './chart/drawMajorSwings';
+import { drawReviewOverlay } from './chart/drawReviewOverlay';
 import { resampleCandles } from '../utils/resampler';
 import { useChartDrawings } from '../hooks/useChartDrawings';
 import type { Point } from '../hooks/useChartDrawings';
@@ -125,6 +126,8 @@ export function AdvancedChart({
   const sessionConfig = useSessionStore((s) => s.sessionConfig);
   const scrollToTimestamp = useSessionStore((s) => s.scrollToTimestamp);
   const highlightTimestamp = useSessionStore((s) => s.highlightTimestamp);
+  // Drawings of the chart-review item under review (e.g. a double top's tops + neckline).
+  const reviewOverlay = useChartReviewStore((s) => (s.active ? s.items[s.pos]?.overlay ?? null : null));
 
   const visibleCandles = useMemo(() => {
     // In live mode, show all candles (don't slice by currentIndex)
@@ -366,6 +369,11 @@ export function AdvancedChart({
       }
     }
 
+    // 3b. Chart review overlay (ChartReviewNavigator item): point marks + level line.
+    if (!isSecondary && reviewOverlay && visibleCandles.length > 0) {
+      drawReviewOverlay(ctx, chart, series, visibleCandles, reviewOverlay);
+    }
+
     // 4. Highlight the leg/pullback segment clicked in the Trade Record popup — a translucent
     //    band across the segment's candles so its tracked values can be read against the bars.
     if (!isSecondary && selectedSegment) {
@@ -413,7 +421,7 @@ export function AdvancedChart({
     if (memoizedMajorSwings.length > 0) {
       drawMajorSwings(ctx, chart, series, structureSource, memoizedMajorSwings);
     }
-  }, [chart, series, visibleCandles, activeIndicators, showMarkers, showPivotRR, memoizedPivots, isSecondary, secondaryTimeframe, chartId, highlightTimestamp, selectedSegment, memoizedStructure, memoizedTrendlines, memoizedMajorSwings, structureSource]);
+  }, [chart, series, visibleCandles, activeIndicators, showMarkers, showPivotRR, memoizedPivots, isSecondary, secondaryTimeframe, chartId, highlightTimestamp, reviewOverlay, selectedSegment, memoizedStructure, memoizedTrendlines, memoizedMajorSwings, structureSource]);
 
   const {
     clearDrawings,

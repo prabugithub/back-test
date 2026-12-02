@@ -18,6 +18,17 @@ export interface ReviewItem {
   timestamp: number;
   /** One-line description shown in the navigator bar. */
   label: string;
+  /** Optional drawings shown on the chart while this item is under review. */
+  overlay?: ReviewOverlay;
+}
+
+/** Chart drawings for one review item. Times are candle timestamps; anything outside the
+ *  revealed candles is clipped (a mark whose candle is not revealed is skipped). */
+export interface ReviewOverlay {
+  /** Point markers on a candle's high (above) or low (below). */
+  marks?: { time: number; price: number; label: string; above: boolean; color: string }[];
+  /** Horizontal level from one candle to another (e.g. a neckline). */
+  line?: { from: number; to: number; price: number; label: string; color: string };
 }
 
 interface ChartReviewState {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowUpDown, CandlestickChart, Crosshair, Play, RotateCcw } from 'lucide-react';
 import { useSessionStore } from '../stores/sessionStore';
 import { useNotificationStore } from '../stores/notificationStore';
-import { tallyVerdicts, useChartReviewStore, type ReviewItem } from '../stores/chartReviewStore';
+import { tallyVerdicts, useChartReviewStore, type ReviewItem, type ReviewOverlay } from '../stores/chartReviewStore';
 import { formatTimestamp } from '../utils/formatters';
 import { getStructureTimeline } from '../utils/marketStructure';
 import { DEFAULT_CLIMAX_EXIT } from '../strategies/exits/climax';
@@ -233,7 +233,7 @@ export function CandleStatsPage({ onNavigate }: Props) {
   // Chart review (stores/chartReviewStore + ChartReviewNavigator): step through `list` on the
   // chart from `startAt`. Candles after the replay bar are handled ONCE up front — one confirm to
   // advance replay to the last of them, instead of a confirm per jump.
-  const startReview = (list: number[], startAt: number, labelOf: (i: number) => string) => {
+  const startReview = (list: number[], startAt: number, labelOf: (i: number) => string, overlayOf?: (i: number) => ReviewOverlay | undefined) => {
     if (list.length === 0) return;
     let maxIdx = -1, ahead = 0;
     for (const i of list) { if (i > maxIdx) maxIdx = i; if (i > currentIndex) ahead++; }
@@ -252,7 +252,7 @@ export function CandleStatsPage({ onNavigate }: Props) {
       useNotificationStore.getState().notify('None of these candles are revealed yet — advance replay first.', 'info');
       return;
     }
-    const items: ReviewItem[] = usable.map(i => ({ index: i, timestamp: candles[i].timestamp, label: labelOf(i) }));
+    const items: ReviewItem[] = usable.map(i => ({ index: i, timestamp: candles[i].timestamp, label: labelOf(i), overlay: overlayOf?.(i) }));
     const pos = Math.max(0, usable.indexOf(startAt));
     useChartReviewStore.getState().start(items, pos, 'candleStats', candles[0]?.timestamp ?? null);
     onNavigate('chart');
@@ -280,6 +280,7 @@ export function CandleStatsPage({ onNavigate }: Props) {
           </div>
         </div>
         <div className="flex items-center gap-3 text-xs flex-wrap">
+          <YearPick years={years} from={st.yearFrom} to={st.yearTo} onChange={(yearFrom, yearTo) => patch({ yearFrom, yearTo })} />
           <Seg label="Unit" value={unit} options={(['pct', 'x', 'pts'] as Unit[]).map(u => [u, UNIT_LABEL[u]])}
             onChange={u => patch({ unit: u as Unit, sizeMin: null, sizeMax: null, binWidth: null })}
             tip="% of price compares 2015 with 2025. × avg range = candle ÷ mean range of the baseline bars before it (removes volatility regimes too)." />
@@ -317,11 +318,6 @@ export function CandleStatsPage({ onNavigate }: Props) {
             <NumIn value={st.sizeMax} placeholder="max" onChange={v => patch({ sizeMax: v })} />
             <span className="text-slate-400">{UNIT_LABEL[unit]} (min inclusive, max exclusive)</span>
             {sizeFilterOn && <button onClick={() => patch({ sizeMin: null, sizeMax: null })} className="text-indigo-600 hover:underline">clear</button>}
-            <span className="w-px h-4 bg-slate-200 mx-2" />
-            <span className="text-[10px] text-gray-400 uppercase tracking-wide font-medium">Years</span>
-            <YearSel years={years} value={st.yearFrom} onChange={v => patch({ yearFrom: v })} />
-            <span className="text-slate-400">to</span>
-            <YearSel years={years} value={st.yearTo} onChange={v => patch({ yearTo: v })} />
             <span className="w-px h-4 bg-slate-200 mx-2" />
             <span className="text-[10px] text-gray-400 uppercase tracking-wide font-medium">Big candle</span>
             <select value={st.bigMode} onChange={e => patch({ bigMode: e.target.value as BigMode, bigValue: null })} className="border border-slate-200 rounded px-1.5 py-1 bg-white">
@@ -556,12 +552,40 @@ function Chips({ label, value, options, onChange, tip }: { label: string; value:
   );
 }
 
-function YearSel({ years, value, onChange }: { years: number[]; value: number | null; onChange: (v: number | null) => void }) {
+/**
+ * Header year filter: All, one year, or a custom range (start year + optional end year).
+ * Picking a start year selects just that year, unless a range is already set and its end is
+ * still after the new start. "to" = end year ("only" = the start year alone).
+ */
+function YearPick({ years, from, to, onChange }: {
+  years: number[]; from: number | null; to: number | null; onChange: (from: number | null, to: number | null) => void;
+}) {
+  // A filter saved with only an end year shows as starting at the first year.
+  const start = from ?? (to !== null ? years[0] ?? null : null);
+  const isRange = start !== null && to !== null && to > start;
+  const sel = 'border border-slate-200 rounded px-1.5 py-1 bg-white';
   return (
-    <select value={value ?? ''} onChange={e => onChange(e.target.value === '' ? null : Number(e.target.value))} className="border border-slate-200 rounded px-1.5 py-1 bg-white">
-      <option value="">any</option>
-      {years.map(y => <option key={y} value={y}>{y}</option>)}
-    </select>
+    <span className="flex items-center gap-1" title="Years the page reads. Pick one year, or set an end year for a range. The by-year sections always show every year.">
+      <span className="text-slate-500">Year</span>
+      <select value={start ?? ''} className={`${sel} ${start !== null ? 'border-indigo-300 text-indigo-700 font-semibold' : ''}`}
+        onChange={e => {
+          if (e.target.value === '') return onChange(null, null);
+          const y = Number(e.target.value);
+          onChange(y, isRange && to! > y ? to : y);
+        }}>
+        <option value="">All</option>
+        {years.map(y => <option key={y} value={y}>{y}</option>)}
+      </select>
+      {start !== null && (
+        <>
+          <span className="text-slate-400">to</span>
+          <select value={isRange ? to! : ''} className={sel} onChange={e => onChange(start, e.target.value === '' ? start : Number(e.target.value))}>
+            <option value="">only</option>
+            {years.filter(y => y > start).map(y => <option key={y} value={y}>{y}</option>)}
+          </select>
+        </>
+      )}
+    </span>
   );
 }
 

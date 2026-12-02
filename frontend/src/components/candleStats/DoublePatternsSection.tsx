@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Crosshair, Play } from 'lucide-react';
 import type { Candle } from '../../types';
+import type { ReviewOverlay } from '../../stores/chartReviewStore';
 import { formatTimestamp } from '../../utils/formatters';
 import { findDoublePatterns, summarizeDoubles, type DoublePattern, type DoubleSummary } from '../../utils/candleStats/doublePatterns';
 
@@ -25,7 +26,7 @@ interface Props {
   /** Year of each bar and the page's Years filter. */
   yearOf: (i: number) => number;
   yearPass: (i: number) => boolean;
-  onReview: (list: number[], startAt: number, labelOf: (i: number) => string) => void;
+  onReview: (list: number[], startAt: number, labelOf: (i: number) => string, overlayOf?: (i: number) => ReviewOverlay | undefined) => void;
 }
 
 export function DoublePatternsSection({ candles, config, end, yearOf, yearPass, onReview }: Props) {
@@ -53,7 +54,27 @@ export function DoublePatternsSection({ candles, config, end, yearOf, yearPass, 
     if (!p) return 'Double top / bottom';
     return `Double ${p.kind} · ${p.stage}${p.result ? ` → ${p.result}` : ''} · height ${f(p.heightPct)}%`;
   };
-  const review = (startAt: number) => onReview(list.map(p => p.top2), startAt, labelOf);
+  // Chart drawings per pattern: T1 / T2 (B1 / B2) marks and the neckline from top 1 to the bar
+  // that confirmed / broke the pattern (to top 2 while still pending).
+  const overlayOf = (i: number): ReviewOverlay | undefined => {
+    const p = byTop2.get(i);
+    if (!p) return undefined;
+    const ts = (k: number) => candles[Math.max(0, Math.min(candles.length - 1, k))].timestamp;
+    const top = p.kind === 'top';
+    const color = top ? '#be123c' : '#047857';
+    const tag = top ? 'T' : 'B';
+    return {
+      marks: [
+        { time: ts(p.top1), price: p.price1, label: `${tag}1`, above: top, color },
+        { time: ts(p.top2), price: p.price2, label: `${tag}2`, above: top, color },
+      ],
+      line: {
+        from: ts(p.top1), to: ts(p.stageBar >= 0 ? p.stageBar : p.top2), price: p.neck, color: '#475569',
+        label: `neck${p.stage === 'confirmed' ? ' · confirmed' : p.stage === 'broken' ? ' · broken' : ''}`,
+      },
+    };
+  };
+  const review = (startAt: number) => onReview(list.map(p => p.top2), startAt, labelOf, overlayOf);
   const time = (i: number) => (i >= 0 && candles[i] ? formatTimestamp(candles[i].timestamp) : '—');
 
   return (

@@ -762,12 +762,17 @@ Follow-up to the `TradeHistoryDialog` full-page conversion above: the four full-
 - **Double tops & bottoms** (`utils/candleStats/doublePatterns.ts`, `components/candleStats/DoublePatternsSection.tsx`):
   - **Coupled to the Climax exits.** It calls `findDoubleTop` and `doubleTopSettings` from `strategies/exits/climax.ts`, and the swing points from `getSwingPointsAt(candles, end, 0, config, 1)` (the same degree-1 re-anchored pivots as `ctx.swings(1)`). **If `findDoubleTop`'s rules, the `doubleTop*` settings or the pivot detector change, the page counts change with them.** That is intended: the page describes what the exits and the Double Top Guard see. Rerun `npx tsx scripts/doublePatternStats.ts` (11 invariant checks + a per-year summary).
   - Forward scans (to confirm, then to target or stop) are capped at Double Top Max Gap and at `end`, so *Stop at replay bar* never reads past the replay bar.
-  - Read-only. Review reuses the page's `startReview` (chart review store), with the second top's bar index as the item.
+  - Read-only. Review reuses the page's `startReview` (chart review store), with the second top's bar index as the item. Each item carries a `ReviewOverlay` (T1/T2 marks + neckline) built by `overlayOf` in the section.
 - **Chart review** (`stores/chartReviewStore.ts`, `components/ChartReviewNavigator.tsx`). This is a separate UI-only Zustand store. The engine never reads it and it is not persisted.
   - The list's ⌖ / Review button calls `startReview` (replacing the old single-candle `jumpTo`). It is given the **full sorted** list (`CandleList`'s `sorted`) and does the one-time `setCurrentIndex(maxIdx)` confirm.
   - `App.tsx` mounts the navigator inside the primary chart pane **only while `activePage === 'chart'`**. Its window keydown handler (`[ ] \ 1 2 0`) therefore never fires behind other pages. If you add global shortcuts, avoid these keys.
   - The navigator drives the chart through the existing `scrollToTime` / `highlightCandle` actions, re-run on item change and on mount (returning from stats). It never runs per replay step.
   - **`AdvancedChart.tsx` coupling:** the 3.5 s highlight auto-clear is skipped while `useChartReviewStore.getState().active`. The navigator's ✕ clears the highlight.
+  - **Review overlay:**
+    - `ReviewItem.overlay?: ReviewOverlay` holds marks and a line, keyed by candle timestamp.
+    - `startReview(list, startAt, labelOf, overlayOf?)` takes an optional fourth argument. Callers without it are unchanged.
+    - `AdvancedChart.tsx` subscribes to the **current** item's overlay (only while `active`), and its custom-render effect lists it as a dependency.
+    - It draws through `components/chart/drawReviewOverlay.ts` (step 3b, after the highlight, primary chart only), clipped to `visibleCandles`.
   - Items carry `index` + `timestamp`. A guard ends the review if `candles[index].timestamp` no longer matches (timeframe switch / reload).
   - "Back to stats" scrolls to `#review-row-<timestamp>`. This needs the row ids in `CandleList`.
   - The store is page-agnostic (`returnPage`), so other lists (Structure episodes, trade log) can reuse it.
