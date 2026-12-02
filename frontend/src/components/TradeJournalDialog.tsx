@@ -4,7 +4,7 @@ import { Info, X, Check, Link as LinkIcon } from 'lucide-react';
 import type { TradeJournal } from '../types';
 import { analyzePivotForTrade, analyzeManualEntry } from '../utils/pivotAnalysis';
 import { calculateAlBrooks } from '../utils/indicators';
-import { resolveMinPivotGapBars } from '../utils/autoBacktestEngine';
+import { resolvePivotOptions } from '../utils/autoBacktestEngine';
 
 export function TradeJournalDialog() {
     const pendingTradeRequest = useSessionStore((s) => s.pendingTradeRequest);
@@ -17,7 +17,7 @@ export function TradeJournalDialog() {
 
     const candles = useSessionStore((s) => s.candles);
     const currentIndex = useSessionStore((s) => s.currentIndex);
-    const minPivotGapBars = useSessionStore((s) => resolveMinPivotGapBars(s.autoBacktestConfig));
+    const minPivotGapBars = useSessionStore((s) => resolvePivotOptions(s.autoBacktestConfig));
 
     const [journal, setJournal] = useState<TradeJournal>({
         ltMarket: 'Trend',

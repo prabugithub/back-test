@@ -20,7 +20,8 @@
     "backtest:trendline": "tsx scripts/trendlineSmoke.ts",
     "backtest:srguard": "tsx scripts/srGuardSmoke.ts",
     "backtest:chopguard": "tsx scripts/chopGuardSmoke.ts",
-    "backtest:retraceguard": "tsx scripts/retraceGuardSmoke.ts"
+    "backtest:retraceguard": "tsx scripts/retraceGuardSmoke.ts",
+    "backtest:swingbreak": "tsx scripts/swingBreakPivotSmoke.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.90.12",

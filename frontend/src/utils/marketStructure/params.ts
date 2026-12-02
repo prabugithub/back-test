@@ -3,6 +3,7 @@
 // All are ratios of the segment's own swings — no ATR / indicator scaling.
 
 import type { AutoBacktestConfig } from '../autoBacktestEngine';
+import { pivotOptionsKey, type PivotOptions } from '../indicators';
 
 export interface StructureParams {
   maxPivots: number;          // hard cap on the adaptive window (swing points kept per segment)
@@ -19,7 +20,7 @@ export interface StructureParams {
 export type StructureConfig = Pick<AutoBacktestConfig,
   | 'structureMaxPivots' | 'structureMinSwings' | 'structureBreakFrac'
   | 'structureStairsMaxDepth' | 'structureStairsMaxTime' | 'structureAmpRatio'
-  | 'structureTightFrac' | 'structureWedgeConvergence' | 'structureEscapeFrac' | 'minPivotGapBars'>;
+  | 'structureTightFrac' | 'structureWedgeConvergence' | 'structureEscapeFrac' | 'minPivotGapBars' | 'pivotSwingBreakBars'>;
 
 export interface StructureParamDef {
   key: keyof StructureConfig;
@@ -74,7 +75,7 @@ export function resolveStructureParams(config: Partial<StructureConfig>): Struct
   };
 }
 
-export function paramsKey(p: StructureParams, minGapBars: number): string {
-  return [minGapBars, p.maxPivots, p.minSwings, p.breakFrac, p.stairsMaxDepth, p.stairsMaxTime,
+export function paramsKey(p: StructureParams, minGapBars: number | PivotOptions): string {
+  return [pivotOptionsKey(minGapBars), p.maxPivots, p.minSwings, p.breakFrac, p.stairsMaxDepth, p.stairsMaxTime,
     p.ampRatio, p.tightFrac, p.wedgeConvergence, p.escapeFrac].join('|');
 }

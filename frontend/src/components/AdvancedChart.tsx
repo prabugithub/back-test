@@ -12,7 +12,7 @@ import { useLiveStore } from '../stores/liveStore';
 import type { DrawingTool } from './ChartToolbar';
 import type { Indicator } from './ChartToolbar';
 import { calculateSMA, calculateEMA, calculatePivotPoints, calculateAlBrooks } from '../utils/indicators';
-import { resolveMinPivotGapBars } from '../utils/autoBacktestEngine';
+import { resolvePivotOptions } from '../utils/autoBacktestEngine';
 import { getStructureSegments, getSwingPointsAt, getTrendlinesAt, resolveTrendlineParams } from '../utils/marketStructure';
 import { drawMarketStructure } from './chart/drawMarketStructure';
 import { drawTrendlines } from './chart/drawTrendlines';
@@ -30,6 +30,7 @@ import { formatCurrency } from '../utils/formatters';
 import { exitReasonBadge, parseEntryReason } from '../utils/tradeAnalysis';
 import { candleSizeVsAverage, type CandleSizeStats } from '../utils/pivotAnalysis';
 import { X } from 'lucide-react';
+import { useChartReviewStore } from '../stores/chartReviewStore';
 
 // "Mon, 15 Jan 2024, 09:30" in the browser's local timezone — shared by the crosshair
 // time label and the candle-click popup so both read identically.
@@ -78,7 +79,7 @@ export function AdvancedChart({
   const primaryIndicators = useSessionStore((s) => s.primaryIndicators) as Indicator[];
   const secondaryIndicators = useSessionStore((s) => s.secondaryIndicators) as Indicator[];
   const showSecondaryChart = useSessionStore((s) => s.showSecondaryChart);
-  const minPivotGapBars = useSessionStore((s) => resolveMinPivotGapBars(s.autoBacktestConfig));
+  const minPivotGapBars = useSessionStore((s) => resolvePivotOptions(s.autoBacktestConfig));
   const autoBacktestConfig = useSessionStore((s) => s.autoBacktestConfig);
 
   // The chart is "active" if it's currently selected (or in single-chart mode, always active)
@@ -734,6 +735,9 @@ export function AdvancedChart({
   // unchanged value's re-set, since it's a fresh click).
   useEffect(() => {
     if (isSecondary || highlightTimestamp === null) return;
+    // During a chart review the highlight marks the candle under review — keep it until the
+    // review moves on or ends (ChartReviewNavigator clears it).
+    if (useChartReviewStore.getState().active) return;
     const timer = setTimeout(() => {
       useSessionStore.getState().highlightCandle(null);
     }, 3500);

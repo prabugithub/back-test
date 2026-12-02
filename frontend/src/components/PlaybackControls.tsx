@@ -4,7 +4,7 @@ import { useSessionStore } from '../stores/sessionStore';
 import { useNotificationStore } from '../stores/notificationStore';
 import { formatTimestamp } from '../utils/formatters';
 import { getPivotPointsUpTo } from '../utils/indicators';
-import { getCurrentMarketState, resolveMinPivotGapBars } from '../utils/autoBacktestEngine';
+import { getCurrentMarketState, resolvePivotOptions } from '../utils/autoBacktestEngine';
 
 /**
  * Returns { secondsLeft, totalSeconds, pct } for the current candle based on timeframe.
@@ -176,7 +176,7 @@ export function PlaybackControls({ onOpenHistory, onOpenDashboard, onOpenBacktes
   const currentCandle = useSessionStore((s) => s.candles[s.currentIndex] || null);
   const autoBTEnabled = useSessionStore((s) => s.autoBacktestConfig.enabled);
   // Selector returns a plain number, so it stays referentially stable across renders.
-  const minPivotGapBars = useSessionStore((s) => resolveMinPivotGapBars(s.autoBacktestConfig));
+  const minPivotGapBars = useSessionStore((s) => resolvePivotOptions(s.autoBacktestConfig));
   const autoBacktestConfig = useSessionStore((s) => s.autoBacktestConfig);
 
   const memoizedPivots = useMemo(() => {

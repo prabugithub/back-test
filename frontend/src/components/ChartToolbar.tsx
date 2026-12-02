@@ -21,7 +21,7 @@ import {
 import { useSessionStore } from '../stores/sessionStore';
 import { calculatePivotPoints } from '../utils/indicators';
 import { analyzeMarketStructure } from '../utils/pivotAnalysis';
-import { resolveMinPivotGapBars } from '../utils/autoBacktestEngine';
+import { resolvePivotOptions } from '../utils/autoBacktestEngine';
 import { describeStructure, getStructureAt, getTrendStrengthAt } from '../utils/marketStructure';
 import { LayoutGrid } from 'lucide-react';import { type DrawingTool } from '../types';
 export type Indicator = 'none' | 'sma21' | 'sma60' | 'ema21' | 'ema60' | 'pivotPoints' | 'alBrooks' | 'marketStructure' | 'trendlines' | 'majorSwings';
@@ -80,7 +80,7 @@ export function ChartToolbar({
   const showPivotRR = useSessionStore((s) => s.showPivotRR);
   const togglePivotRR = useSessionStore((s) => s.togglePivotRR);
 
-  const minPivotGapBars = useSessionStore((s) => resolveMinPivotGapBars(s.autoBacktestConfig));
+  const minPivotGapBars = useSessionStore((s) => resolvePivotOptions(s.autoBacktestConfig));
   const autoBacktestConfig = useSessionStore((s) => s.autoBacktestConfig);
   // Experimental pivot-structure readout — only while its chart layer is on.
   const pivotStructure = activeIndicators.includes('marketStructure')

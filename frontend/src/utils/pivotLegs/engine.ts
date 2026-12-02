@@ -26,7 +26,7 @@
  * Nothing outside src/utils/pivotLegs uses this — the bar-break engine is untouched.
  */
 import type { Candle } from '../../types';
-import { calculatePivotPoints, type CompletedLeg } from '../indicators';
+import { calculatePivotPoints, type CompletedLeg, type PivotOptions } from '../indicators';
 
 export interface PivotBrooksRun {
   /** Completed legs in completion order; completedAt = confirmation bar of the pivot that froze it. */
@@ -35,7 +35,7 @@ export interface PivotBrooksRun {
   signalsByBar: (string | null)[];
 }
 
-export function runPivotBrooks(candles: Candle[], minGapBars: number): PivotBrooksRun {
+export function runPivotBrooks(candles: Candle[], minGapBars: number | PivotOptions): PivotBrooksRun {
   const n = candles?.length ?? 0;
   const legHistory: CompletedLeg[] = [];
   const signalsByBar: (string | null)[] = new Array(n).fill(null);

@@ -17,35 +17,34 @@
  * swing extremes.
  */
 import type { Candle, LegSegment } from '../../types';
-import { DEFAULT_MIN_PIVOT_GAP_BARS, MIN_PIVOT_GAP_BARS_MAX, MIN_PIVOT_GAP_BARS_MIN } from '../indicators';
+import { DEFAULT_MIN_PIVOT_GAP_BARS, pivotOptionsFrom, pivotOptionsKey, type PivotOptions } from '../indicators';
 import { buildLegSequence, type LegSequenceDetail } from '../legSequence';
 import type { AutoBacktestConfig } from '../autoBacktestEngine';
 import { runPivotBrooks, type PivotBrooksRun } from './engine';
 
 export { runPivotBrooks, type PivotBrooksRun } from './engine';
 
-// Same clamp as resolveMinPivotGapBars — duplicated (as marketStructure does) so this
+// Same resolution as resolvePivotOptions (both via indicators' pivotOptionsFrom) so this
 // module never imports the engine at runtime (hooks import this; the engine imports hooks).
-export function pivotGapOf(config: Pick<AutoBacktestConfig, 'minPivotGapBars'>): number {
-  const raw = config.minPivotGapBars ?? DEFAULT_MIN_PIVOT_GAP_BARS;
-  if (!Number.isFinite(raw)) return DEFAULT_MIN_PIVOT_GAP_BARS;
-  return Math.min(MIN_PIVOT_GAP_BARS_MAX, Math.max(MIN_PIVOT_GAP_BARS_MIN, Math.floor(raw)));
+export function pivotGapOf(config: Pick<AutoBacktestConfig, 'minPivotGapBars' | 'pivotSwingBreakBars'>): PivotOptions {
+  return pivotOptionsFrom(config);
 }
 
-const cache = new WeakMap<Candle[], Map<number, PivotBrooksRun>>();
+const cache = new WeakMap<Candle[], Map<string, PivotBrooksRun>>();
 
-function getFullRun(candles: Candle[], minGapBars: number): PivotBrooksRun {
+function getFullRun(candles: Candle[], minGapBars: number | PivotOptions): PivotBrooksRun {
   let byGap = cache.get(candles);
   if (!byGap) { byGap = new Map(); cache.set(candles, byGap); }
-  let run = byGap.get(minGapBars);
-  if (!run) { run = runPivotBrooks(candles, minGapBars); byGap.set(minGapBars, run); }
+  const key = pivotOptionsKey(minGapBars);
+  let run = byGap.get(key);
+  if (!run) { run = runPivotBrooks(candles, minGapBars); byGap.set(key, run); }
   return run;
 }
 
 /** Legs completed (by FREEZE bar) as of `endIndex` + the dense label array — identical to
  *  runPivotBrooks(candles.slice(0, endIndex + 1)) on bars <= endIndex, amortized O(log n).
  *  Reading signalsByBar past endIndex is lookahead; callers must not. */
-export function getPivotBrooksRunUpTo(candles: Candle[], endIndex: number, minGapBars: number): PivotBrooksRun {
+export function getPivotBrooksRunUpTo(candles: Candle[], endIndex: number, minGapBars: number | PivotOptions): PivotBrooksRun {
   const full = getFullRun(candles, minGapBars);
   if (endIndex < 0) return { legHistory: [], signalsByBar: full.signalsByBar };
   const h = full.legHistory;
@@ -63,7 +62,7 @@ export function buildPivotLegSequence(
   index: number,
   count: number = 10,
   detail: LegSequenceDetail = 'full',
-  minGapBars: number = DEFAULT_MIN_PIVOT_GAP_BARS,
+  minGapBars: number | PivotOptions = DEFAULT_MIN_PIVOT_GAP_BARS,
 ): LegSegment[] {
   if (index < 0 || index >= candles.length) return [];
   return buildLegSequence(candles, index, count, detail, getPivotBrooksRunUpTo(candles, index, minGapBars));

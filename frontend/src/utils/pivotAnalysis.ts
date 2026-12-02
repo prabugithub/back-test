@@ -1,5 +1,5 @@
 import type { Candle } from '../types';
-import { calculatePivotPoints, calculateEMA, getEmaValueAt, DEFAULT_MIN_PIVOT_GAP_BARS, type PivotPoint } from './indicators';
+import { calculatePivotPoints, calculateEMA, getEmaValueAt, DEFAULT_MIN_PIVOT_GAP_BARS, type PivotOptions, type PivotPoint } from './indicators';
 
 export interface PivotAnalysisResult {
     llhhPivot: 'HH-HL' | 'HH-LL' | 'LH-HL' | 'LH-LL' | '';
@@ -17,10 +17,10 @@ export function analyzePivotForTrade(
     candles: Candle[],
     currentIndex: number,
     tradeType: 'BUY' | 'SELL',
-    // Resolve from the active AutoBacktestConfig via resolveMinPivotGapBars. Taken as a
+    // Resolve from the active AutoBacktestConfig via resolvePivotOptions. Taken as a
     // plain number rather than the config itself — autoBacktestEngine imports this module,
     // so importing the resolver back would be circular.
-    minPivotGapBars: number = DEFAULT_MIN_PIVOT_GAP_BARS
+    minPivotGapBars: number | PivotOptions = DEFAULT_MIN_PIVOT_GAP_BARS
 ): PivotAnalysisResult {
     const result: PivotAnalysisResult = {
         llhhPivot: '',
@@ -75,7 +75,7 @@ export function analyzeManualEntry(
     currentIndex: number,
     tradeType: 'BUY' | 'SELL',
     /** See analyzePivotForTrade — resolved from AutoBacktestConfig by the caller. */
-    minPivotGapBars: number = DEFAULT_MIN_PIVOT_GAP_BARS
+    minPivotGapBars: number | PivotOptions = DEFAULT_MIN_PIVOT_GAP_BARS
 ): PivotAnalysisResult {
     const result: PivotAnalysisResult = {
         llhhPivot: '',

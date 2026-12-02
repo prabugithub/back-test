@@ -24,6 +24,7 @@ import { AutoBacktestPanel } from './components/AutoBacktestPanel';
 import { PageNavTabs, type ActivePage } from './components/PageNavTabs';
 import { StructureStatsPage } from './components/StructureStatsPage';
 import { CandleStatsPage } from './components/CandleStatsPage';
+import { ChartReviewNavigator } from './components/ChartReviewNavigator';
 
 const queryClient = new QueryClient();
 
@@ -143,6 +144,9 @@ function App() {
                   <AdvancedChart
                     onRegisterCallbacks={handleRegisterCallbacks}
                   />
+                  {/* Chart review bar (Candle Stats → Review on chart). Mounted only on the chart
+                      page so its keys don't fire behind other pages. */}
+                  {activePage === 'chart' && <ChartReviewNavigator onNavigate={navigateTo} />}
                   {!showSecondaryChart && (
                     <PositionOverlay onOpenDetail={() => navigateTo('tradeLog')} />
                   )}

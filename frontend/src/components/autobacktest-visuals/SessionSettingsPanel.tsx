@@ -370,6 +370,14 @@ export function SessionSettingsPanel({ config, onChange, isOpen, onClose, onOpen
                 />
               </div>
               <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] text-gray-500" title="Swing-break pivot: bull, bull, then ONE bear bar that CLOSES below both bull lows is a swing-high pivot (mirror: bear, bear, bull closing above both highs = swing-low pivot) — but only if one of those 3 bars holds the highest high (lowest low) of the N bars before the pattern, so mid-leg / range / doji patterns don't count. 0 = off (legacy).">Swing-Break Pivot</span>
+                <input
+                  type="number" min={0} max={50} value={config.pivotSwingBreakBars ?? 0}
+                  onChange={e => onChange({ pivotSwingBreakBars: Number(e.target.value) })}
+                  className="w-12 px-1.5 py-1 text-xs border rounded text-center"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-1">
                 <span className="text-[10px] text-gray-500" title="Minimum bars a completed breakout leg needs before its strength metrics count — H/L entries with a shorter (or no) leg are blocked while any leg-strength filter is active">Leg Min Bars</span>
                 <input
                   type="number" min={2} max={20} value={config.legMinBarCount ?? 5}

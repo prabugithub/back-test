@@ -320,6 +320,15 @@ securityId / exchangeSegment / dataSource / instrumentType   // sessionConfig, f
 - **`AutoBacktestConfig.minPivotGapBars`** (default `2`, clamped `[1, 10]`, `1` = legacy/off) — editable via the "Min Pivot Gap" input in `SessionSettingsPanel.tsx`. Optional, so configs saved before the field existed resolve to the default and **change behaviour**; that is intended.
 - **Call sites that must pass it:** `autoBacktestEngine.ts` (8 `getPivotPointsUpTo` calls — all have `config` in scope; `getCurrentMarketState` gained a third param instead), `entryInstrumentation.ts`, `pivotAnalysis.ts` ×2, `sharedActions.ts` ×2, and the components `AdvancedChart.tsx` / `ChartToolbar.tsx` / `PlaybackControls.tsx` / `TradeJournalDialog.tsx` (each via `useSessionStore(s => resolveMinPivotGapBars(s.autoBacktestConfig))` — the selector returns a plain number, so it stays referentially stable and is safe in `useMemo`/`useEffect` deps).
 
+### Swing-break pivot (`pivotSwingBreakBars`) and `PivotOptions` plumbing
+
+- **Rule** (inside `calculatePivotPoints`, opt-in): bull, bull, then ONE bear bar that **closes** below `min(prev.low, prev2.low)` → bearish pivot, but only if `max(high[i-2..i]) >= max(high[i-2-N..i-3])` (swing gate, N = `pivotSwingBreakBars`). Bullish is the mirror. Dojis never qualify (strict `close > open` / `close < open`). It is OR-ed into `bullishPivot` / `bearishPivot`, so it shares the keep-first gap, the label baselines and the `slDistance` formula. Price is the confirming bar's high or low. It is skipped when the same type was emitted on bar `i-1`. It reads only bars ≤ i, so causality and the `pivotPointsCache` invariant hold (checked by `scripts/swingBreakPivotSmoke.ts`).
+- **`PivotOptions { minGapBars, swingBreakBars }`**: the second parameter of `calculatePivotPoints`, `getPivotPointsUpTo` and `runPivotBrooks` is now `number | PivotOptions`. A bare number means the rule is off (legacy), so **a missed call site silently uses a different pivot set** whenever the rule is on.
+- **Clamps live in `indicators.ts` `pivotOptionsFrom(raw)`** (it takes plain fields, not the config type, so there is no cycle). It returns an **interned frozen object** per `(gap, swing)` pair. `resolvePivotOptions(config)` (engine), `gapOf` (`marketStructure/index.ts`) and `pivotGapOf` (`pivotLegs/index.ts`) all delegate to it. The duplicated gap clamps in marketStructure and pivotLegs are gone. `resolveMinPivotGapBars` still exists, but no pivot call site uses it.
+- **Interning is load-bearing**: the components select `useSessionStore(s => resolvePivotOptions(s.autoBacktestConfig))` and put the result in `useMemo` deps. A fresh object per call would re-render on every store change.
+- **Cache keys** use `pivotOptionsKey(opts)` (`"gap:swing"`): `pivotPointsCache`, the `pivotLegs` run cache, the `marketStructure/params.ts` `paramsKey` timeline cache and the `findTrendlinesAt` memo. Any new memo over pivots must key on this, not the bare gap.
+- **`AutoBacktestConfig.pivotSwingBreakBars`** (optional, default `0` = off, clamped `[0, 50]`). It is edited via "Swing-Break Pivot" in `SessionSettingsPanel.tsx` and added to the `StructureConfig` / `TrendlineConfig` Pick types. Turning it on has the same fan-out as changing the gap (below): regimes, pivot filters, SR guard, swings, trendlines, pivot legs and pivot SLs.
+
 **Fan-out — raising the gap makes pivots sparser, which moves everything downstream:**
 
 - `analyzeMarketStructure` classifies off `pivots.slice(-4)`, so that 4-pivot window now spans **more bars** → `ltMarket` shifts → a different `RegimeRules` set is routed to. This is the widest-reaching consequence.
@@ -749,6 +758,14 @@ Follow-up to the `TradeHistoryDialog` full-page conversion above: the four full-
 - **Timestamps:** accepts seconds or ms. IST day / year / minute use the `istDayIndex` offset (`utils/sessionDay.ts`).
 - **New full-page view:** `ActivePage` gained `'candleStats'` (`PageNavTabs.tsx`) and it is mounted in `App.tsx` with the `visitedPages` + hidden-style pattern.
 - Check: `npx tsx scripts/candleStats.ts` (optionally `--json <local market-data file>`).
+- **Chart review** (`stores/chartReviewStore.ts`, `components/ChartReviewNavigator.tsx`). This is a separate UI-only Zustand store. The engine never reads it and it is not persisted.
+  - The list's ⌖ / Review button calls `startReview` (replacing the old single-candle `jumpTo`). It is given the **full sorted** list (`CandleList`'s `sorted`) and does the one-time `setCurrentIndex(maxIdx)` confirm.
+  - `App.tsx` mounts the navigator inside the primary chart pane **only while `activePage === 'chart'`**. Its window keydown handler (`[ ] \ 1 2 0`) therefore never fires behind other pages. If you add global shortcuts, avoid these keys.
+  - The navigator drives the chart through the existing `scrollToTime` / `highlightCandle` actions, re-run on item change and on mount (returning from stats). It never runs per replay step.
+  - **`AdvancedChart.tsx` coupling:** the 3.5 s highlight auto-clear is skipped while `useChartReviewStore.getState().active`. The navigator's ✕ clears the highlight.
+  - Items carry `index` + `timestamp`. A guard ends the review if `candles[index].timestamp` no longer matches (timeframe switch / reload).
+  - "Back to stats" scrolls to `#review-row-<timestamp>`. This needs the row ids in `CandleList`.
+  - The store is page-agnostic (`returnPage`), so other lists (Structure episodes, trade log) can reuse it.
 
 ---
 

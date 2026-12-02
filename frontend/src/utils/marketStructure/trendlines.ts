@@ -13,7 +13,7 @@
 
 import type { Candle } from '../../types';
 import type { AutoBacktestConfig } from '../autoBacktestEngine';
-import { getPivotPointsUpTo } from '../indicators';
+import { getPivotPointsUpTo, pivotOptionsKey, type PivotOptions } from '../indicators';
 import { buildSwings, median } from './swings';
 import { pivotsToSwings, raiseDegree, reanchorSwings } from './swingPoints';
 import type { SwingPoint } from './types';
@@ -29,7 +29,7 @@ export interface TrendlineParams {
 
 export type TrendlineConfig = Pick<AutoBacktestConfig,
   | 'trendlineDegree' | 'trendlineWindowPivots' | 'trendlineTolFrac' | 'trendlineMaxViolations'
-  | 'trendlineMinTouches' | 'trendlineTopN' | 'minPivotGapBars'>;
+  | 'trendlineMinTouches' | 'trendlineTopN' | 'minPivotGapBars' | 'pivotSwingBreakBars'>;
 
 export interface TrendlineParamDef {
   key: keyof TrendlineConfig;
@@ -112,7 +112,7 @@ export function trendlinePriceAt(line: Pick<Trendline, 'slope' | 'intercept'>, b
  *  re-anchored to the true extreme of each swing (see swingPoints.ts). Each degree keeps
  *  roughly a third of the points, so the base is scaled by 3^(degree−1) to still yield
  *  ~windowPivots points at the top degree. */
-function windowLevels(candles: Candle[], index: number, minGapBars: number, windowPivots: number, degree: number): SwingPoint[][] {
+function windowLevels(candles: Candle[], index: number, minGapBars: number | PivotOptions, windowPivots: number, degree: number): SwingPoint[][] {
   const baseCap = windowPivots * 3 ** (degree - 1) + 1;
   const pivots = getPivotPointsUpTo(candles, index, minGapBars);
   // Merging only ever shrinks the sequence, so twice the cap in raw pivots is plenty.
@@ -214,8 +214,8 @@ function sideLines(
 const cache = new WeakMap<Candle[], Map<string, Map<number, TrendlineState>>>();
 
 /** Major trendlines as of bar `index`. Empty sides until the window holds two swings. */
-export function findTrendlinesAt(candles: Candle[], index: number, minGapBars: number, p: TrendlineParams): TrendlineState {
-  const key = [minGapBars, p.degree, p.windowPivots, p.tolFrac, p.maxViolations, p.minTouches, p.topN].join('|');
+export function findTrendlinesAt(candles: Candle[], index: number, minGapBars: number | PivotOptions, p: TrendlineParams): TrendlineState {
+  const key = [pivotOptionsKey(minGapBars), p.degree, p.windowPivots, p.tolFrac, p.maxViolations, p.minTouches, p.topN].join('|');
   let byKey = cache.get(candles);
   if (!byKey) { byKey = new Map(); cache.set(candles, byKey); }
   let byIndex = byKey.get(key);
@@ -343,7 +343,7 @@ export interface TrendlineSetup {
 export function findTrendlineSetup(
   candles: Candle[],
   index: number,
-  minGapBars: number,
+  minGapBars: number | PivotOptions,
   p: TrendlineParams,
   kind: TrendlineSetupKind,
   bars: number,

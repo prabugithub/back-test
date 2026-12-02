@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowUpDown, CandlestickChart, Crosshair, RotateCcw } from 'lucide-react';
+import { ArrowUpDown, CandlestickChart, Crosshair, Play, RotateCcw } from 'lucide-react';
 import { useSessionStore } from '../stores/sessionStore';
+import { useNotificationStore } from '../stores/notificationStore';
+import { tallyVerdicts, useChartReviewStore, type ReviewItem } from '../stores/chartReviewStore';
 import { formatTimestamp } from '../utils/formatters';
 import { getStructureTimeline } from '../utils/marketStructure';
 import { DEFAULT_CLIMAX_EXIT } from '../strategies/exits/climax';
@@ -101,8 +103,6 @@ export function CandleStatsPage({ onNavigate }: Props) {
   const currentIndex = useSessionStore(s => s.currentIndex);
   const config = useSessionStore(s => s.autoBacktestConfig);
   const isLiveMode = useSessionStore(s => s.isLiveMode);
-  const scrollToTime = useSessionStore(s => s.scrollToTime);
-  const highlightCandle = useSessionStore(s => s.highlightCandle);
   const setCurrentIndex = useSessionStore(s => s.setCurrentIndex);
 
   const [st, setSt] = useState<Saved>(load);
@@ -221,19 +221,31 @@ export function CandleStatsPage({ onNavigate }: Props) {
     return { bull, bear, doji, big: bg };
   }, [sets.sel, metrics, big]);
 
-  const jumpTo = (i: number) => {
-    if (!candles[i]) return;
-    if (i > currentIndex) {
-      if (isLiveMode) return;
-      const ok = window.confirm(
-        `This candle is after the current replay bar. Advance replay to bar ${i + 1}? `
-        + 'This reveals the candles in between and runs SL/TP checks for any open position.',
+  // Chart review (stores/chartReviewStore + ChartReviewNavigator): step through `list` on the
+  // chart from `startAt`. Candles after the replay bar are handled ONCE up front — one confirm to
+  // advance replay to the last of them, instead of a confirm per jump.
+  const startReview = (list: number[], startAt: number, labelOf: (i: number) => string) => {
+    if (list.length === 0) return;
+    let maxIdx = -1, ahead = 0;
+    for (const i of list) { if (i > maxIdx) maxIdx = i; if (i > currentIndex) ahead++; }
+    let usable = list;
+    if (ahead > 0) {
+      const ok = !isLiveMode && window.confirm(
+        `${ahead.toLocaleString()} of these ${list.length.toLocaleString()} candles are after the current replay bar. `
+        + `Advance replay to bar ${maxIdx + 1} so all of them show on the chart? `
+        + 'This reveals the candles in between and runs SL/TP checks for any open position.\n\n'
+        + `Cancel = review only the ${(list.length - ahead).toLocaleString()} already revealed.`,
       );
-      if (!ok) return;
-      setCurrentIndex(i);
+      if (ok) setCurrentIndex(maxIdx);
+      else usable = list.filter(i => i <= currentIndex);
     }
-    scrollToTime(candles[i].timestamp);
-    highlightCandle(candles[i].timestamp);
+    if (usable.length === 0) {
+      useNotificationStore.getState().notify('None of these candles are revealed yet — advance replay first.', 'info');
+      return;
+    }
+    const items: ReviewItem[] = usable.map(i => ({ index: i, timestamp: candles[i].timestamp, label: labelOf(i) }));
+    const pos = Math.max(0, usable.indexOf(startAt));
+    useChartReviewStore.getState().start(items, pos, 'candleStats', candles[0]?.timestamp ?? null);
     onNavigate('chart');
   };
 
@@ -448,8 +460,8 @@ export function CandleStatsPage({ onNavigate }: Props) {
 
             <ExtraAids m={metrics} idx={sets.sel} big={big} outcomes={outcomes} ov={ov} sessionStop={st.sessionStop} />
 
-            <Section title={`Candles (${sets.sel.length.toLocaleString()}${sets.sel.length > 500 ? ', showing 500' : ''})`} hint="Sortable. Click ⌖ to jump to the chart.">
-              <CandleList idx={sets.sel} m={metrics} big={big} outcomes={outcomes} candles={candles} onJump={jumpTo} />
+            <Section title={`Candles (${sets.sel.length.toLocaleString()}${sets.sel.length > 500 ? ', showing 500' : ''})`} hint="Sortable. ▶ Review steps through the list on the chart in this order; ⌖ starts the review at that row.">
+              <CandleList idx={sets.sel} m={metrics} big={big} outcomes={outcomes} candles={candles} onReview={startReview} />
             </Section>
           </>
         )}
@@ -946,9 +958,13 @@ function SortTh({ l, k, cur, onSort }: { l: string; k: ListSort; cur: ListSort; 
   );
 }
 
-function CandleList({ idx, m, big, outcomes, candles, onJump }: {
-  idx: number[]; m: CandleMetrics; big: Uint8Array; outcomes: OutcomeArrays; candles: { timestamp: number }[]; onJump: (i: number) => void;
+function CandleList({ idx, m, big, outcomes, candles, onReview }: {
+  idx: number[]; m: CandleMetrics; big: Uint8Array; outcomes: OutcomeArrays; candles: { timestamp: number }[];
+  onReview: (list: number[], startAt: number, labelOf: (i: number) => string) => void;
 }) {
+  const verdicts = useChartReviewStore(s => s.verdicts);
+  const reviewTs = useChartReviewStore(s => (s.active ? s.items[s.pos]?.timestamp : undefined));
+  const clearVerdicts = useChartReviewStore(s => s.clearVerdicts);
   const [sort, setSort] = useState<ListSort>('time');
   const [desc, setDesc] = useState(true);
   const last = outcomes.steps.length - 1;
@@ -960,12 +976,40 @@ function CandleList({ idx, m, big, outcomes, candles, onJump }: {
         : sort === 'ev' ? (outcomes.outcome[i] === 0 || outcomes.outcome[i] === 3 ? outcomes.eventBar[i] : NaN) : outcomes.mfeR[i];
       return fin(v) ? v : -Infinity;
     };
-    return [...idx].sort((a, b) => (desc ? val(b) - val(a) : val(a) - val(b))).slice(0, 500);
+    return [...idx].sort((a, b) => (desc ? val(b) - val(a) : val(a) - val(b)));
   }, [idx, sort, desc, m, outcomes, last]);
+  const sorted = rows;
+  const shown = useMemo(() => sorted.slice(0, 500), [sorted]);
+  const tally = useMemo(() => tallyVerdicts(verdicts, sorted.map(i => candles[i]?.timestamp)), [verdicts, sorted, candles]);
   const onSort = (k: ListSort) => { if (k === sort) setDesc(d => !d); else { setSort(k); setDesc(true); } };
   const dirName = ['Bull', 'Bear', 'Doji'];
   const ctxName = (c: number) => (c === CTX_UP ? 'up' : c === CTX_DOWN ? 'down' : c === CTX_RANGE ? 'range' : '—');
+  const labelOf = (i: number) => {
+    const oc = outcomes.outcome[i];
+    return [
+      `${dirName[m.dir[i]]}${big[i] ? ' BIG' : ''}`,
+      PATTERN_LABEL[PATTERNS[m.pattern[i]]],
+      ctxName(m.ctx[i]),
+      oc === OUTCOME_NONE ? null : OUTCOME_LABEL[OUTCOMES[oc]],
+    ].filter(Boolean).join(' · ');
+  };
   return (
+    <div className="space-y-2">
+    <div className="flex items-center gap-3 text-xs flex-wrap">
+      <button
+        onClick={() => onReview(sorted, sorted[0], labelOf)}
+        disabled={sorted.length === 0}
+        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-40"
+        title="Step through every candle in this list on the chart, in the current sort order"
+      ><Play size={12} /> Review all {sorted.length.toLocaleString()} on chart</button>
+      <span className="font-mono" title="Verdicts given in chart review, for the candles in this list">
+        <span className="text-green-700">✓ {tally.good}</span>{' '}<span className="text-red-700">✗ {tally.bad}</span>
+        <span className="text-slate-400"> · {(sorted.length - tally.good - tally.bad).toLocaleString()} unreviewed</span>
+      </span>
+      {(tally.good + tally.bad) > 0 && (
+        <button onClick={() => { if (window.confirm('Clear all ✓/✗ verdicts?')) clearVerdicts(); }} className="text-slate-400 hover:text-slate-600 underline">clear verdicts</button>
+      )}
+    </div>
     <Table>
       <thead className="bg-slate-50 border-b border-slate-200">
         <tr>
@@ -975,14 +1019,16 @@ function CandleList({ idx, m, big, outcomes, candles, onJump }: {
           <SortTh l="Range %" k="rangePct" cur={sort} onSort={onSort} /><SortTh l="× avg" k="rangeX" cur={sort} onSort={onSort} /><SortTh l="Body %" k="bodyPct" cur={sort} onSort={onSort} /><SortTh l="Body ÷ range" k="brr" cur={sort} onSort={onSort} />
           <th className={TH}>Outcome</th><SortTh l="After" k="ev" cur={sort} onSort={onSort} />
           <SortTh l="Reversal %" k="maePct" cur={sort} onSort={onSort} /><SortTh l="Run-up %" k="mfePct" cur={sort} onSort={onSort} />
-          <SortTh l={`+${outcomes.horizon} %`} k="fwd" cur={sort} onSort={onSort} /><SortTh l="MFE R" k="mfe" cur={sort} onSort={onSort} /><th className={TH} />
+          <SortTh l={`+${outcomes.horizon} %`} k="fwd" cur={sort} onSort={onSort} /><SortTh l="MFE R" k="mfe" cur={sort} onSort={onSort} /><th className={TH}>✓/✗</th><th className={TH} />
         </tr>
       </thead>
       <tbody>
-        {rows.map(i => {
+        {shown.map(i => {
           const oc = outcomes.outcome[i];
+          const ts = candles[i]?.timestamp;
+          const vd = verdicts[ts];
           return (
-            <tr key={i} className="border-b border-slate-100 hover:bg-slate-50">
+            <tr key={i} id={`review-row-${ts}`} className={`border-b border-slate-100 ${ts === reviewTs ? 'bg-amber-100' : 'hover:bg-slate-50'}`}>
               <td className="p-1.5 px-2 whitespace-nowrap">{formatTimestamp(candles[i]?.timestamp)}</td>
               <td className={`p-1.5 px-2 font-semibold ${m.dir[i] === DIR_BULL ? 'text-green-700' : m.dir[i] === DIR_BEAR ? 'text-red-700' : 'text-slate-500'}`}>
                 {dirName[m.dir[i]]}{big[i] ? <span className="ml-1 text-[9px] px-1 rounded bg-slate-200 text-slate-700">BIG</span> : null}
@@ -1006,14 +1052,16 @@ function CandleList({ idx, m, big, outcomes, candles, onJump }: {
               <td className="p-1.5 px-2 font-mono">{f(outcomes.mfePct[i], 3)}</td>
               <td className="p-1.5 px-2 font-mono">{f(outcomes.fwdPct[last][i], 3)}</td>
               <td className="p-1.5 px-2 font-mono">{f(outcomes.mfeR[i])}</td>
+              <td className="p-1.5 px-2 font-semibold">{vd === 'good' ? <span className="text-green-700">✓</span> : vd === 'bad' ? <span className="text-red-700">✗</span> : ''}</td>
               <td className="p-1.5 px-2">
-                <button onClick={() => onJump(i)} title="Show on chart" className="text-indigo-600 hover:text-indigo-800"><Crosshair size={14} /></button>
+                <button onClick={() => onReview(sorted, i, labelOf)} title="Review on chart from this candle" className="text-indigo-600 hover:text-indigo-800"><Crosshair size={14} /></button>
               </td>
             </tr>
           );
         })}
       </tbody>
     </Table>
+    </div>
   );
 }
 

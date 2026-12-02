@@ -150,6 +150,53 @@ export const DEFAULT_MIN_PIVOT_GAP_BARS = 2;
 export const MIN_PIVOT_GAP_BARS_MIN = 1;
 export const MIN_PIVOT_GAP_BARS_MAX = 10;
 
+/** Swing-break pivot lookback (AutoBacktestConfig.pivotSwingBreakBars). 0 = off (legacy).
+ *  N ≥ 1 enables the bull-bull-bear / bear-bear-bull one-bar close-break pivot, gated on
+ *  one of the three pattern bars holding the extreme of the N bars before the pattern. */
+export const DEFAULT_PIVOT_SWING_BREAK_BARS = 0;
+export const PIVOT_SWING_BREAK_BARS_MIN = 0;
+export const PIVOT_SWING_BREAK_BARS_MAX = 50;
+
+/** Everything that changes the pivot list. A bare number is the legacy minGapBars-only
+ *  form (swing-break rule off), so callers that never pass options keep old behaviour. */
+export interface PivotOptions {
+  minGapBars: number;
+  swingBreakBars: number;
+}
+
+// Interned so the same (gap, swing) pair is always the same object — Zustand selectors that
+// return a PivotOptions then compare equal and don't re-render on every store change.
+const pivotOptionsIntern = new Map<string, PivotOptions>();
+
+const clampInt = (raw: number | undefined, def: number, min: number, max: number): number =>
+  raw === undefined || !Number.isFinite(raw) ? def : Math.min(max, Math.max(min, Math.floor(raw)));
+
+/** Clamp the two raw config values and return the interned PivotOptions. The single place
+ *  the clamps live — the engine, marketStructure and pivotLegs all resolve through this. */
+export function pivotOptionsFrom(raw: { minPivotGapBars?: number; pivotSwingBreakBars?: number }): PivotOptions {
+  const minGapBars = clampInt(raw.minPivotGapBars, DEFAULT_MIN_PIVOT_GAP_BARS, MIN_PIVOT_GAP_BARS_MIN, MIN_PIVOT_GAP_BARS_MAX);
+  const swingBreakBars = clampInt(raw.pivotSwingBreakBars, DEFAULT_PIVOT_SWING_BREAK_BARS, PIVOT_SWING_BREAK_BARS_MIN, PIVOT_SWING_BREAK_BARS_MAX);
+  const key = `${minGapBars}:${swingBreakBars}`;
+  let o = pivotOptionsIntern.get(key);
+  if (!o) {
+    o = Object.freeze({ minGapBars, swingBreakBars });
+    pivotOptionsIntern.set(key, o);
+  }
+  return o;
+}
+
+/** Cache-key string for a pivot setting — use in memo keys instead of the bare gap. */
+export function pivotOptionsKey(opts: number | PivotOptions): string {
+  const o = normalizePivotOptions(opts);
+  return `${o.minGapBars}:${o.swingBreakBars}`;
+}
+
+export function normalizePivotOptions(opts: number | PivotOptions | undefined): PivotOptions {
+  if (opts === undefined) return { minGapBars: DEFAULT_MIN_PIVOT_GAP_BARS, swingBreakBars: DEFAULT_PIVOT_SWING_BREAK_BARS };
+  if (typeof opts === 'number') return { minGapBars: opts, swingBreakBars: DEFAULT_PIVOT_SWING_BREAK_BARS };
+  return opts;
+}
+
 /**
  * Calculate Reversal Pivot Points (Bullish and Bearish)
  * Based on advanced candlestick pattern analysis
@@ -169,8 +216,9 @@ export const MIN_PIVOT_GAP_BARS_MAX = 10;
  */
 export function calculatePivotPoints(
   candles: Candle[],
-  minGapBars: number = DEFAULT_MIN_PIVOT_GAP_BARS,
+  opts: number | PivotOptions = DEFAULT_MIN_PIVOT_GAP_BARS,
 ): PivotPoint[] {
+  const { minGapBars, swingBreakBars } = normalizePivotOptions(opts);
   const result: PivotPoint[] = [];
   let lastBullPrice = 0;
   let lastBearPrice = 0;
@@ -234,8 +282,21 @@ export function calculatePivotPoints(
       prev.close > prev.open &&
       low_condition_bull;
 
+    // Swing-break bull (opt-in, swingBreakBars ≥ 1): bear, bear, then ONE bull bar CLOSING
+    // above both bear highs, with one of the 3 bars holding a low <= every low of the N bars
+    // before the pattern — the swing gate stops mid-leg / range doji patterns qualifying.
+    let swingBreakBull = false;
+    if (swingBreakBars > 0 && i >= swingBreakBars + 2 && lastBullBarIndex !== i - 1 &&
+        prev2.close < prev2.open && prev.close < prev.open && current.close > current.open &&
+        current.close > Math.max(prev.high, prev2.high)) {
+      const patLow = Math.min(prev2.low, prev.low, current.low);
+      let priorLow = Infinity;
+      for (let k = i - 2 - swingBreakBars; k <= i - 3; k++) priorLow = Math.min(priorLow, candles[k].low);
+      swingBreakBull = patLow <= priorLow;
+    }
+
     // Combined bullish signal
-    const bullishPivot = (condition1_bull_or || condition1_bull) && condition3_bull;
+    const bullishPivot = ((condition1_bull_or || condition1_bull) && condition3_bull) || swingBreakBull;
 
     if (bullishPivot && i - lastBullBarIndex >= minGapBars) {
       // Logic for Long SL Distance: abs(min(low[0-4]) - close[0]) + 2
@@ -294,8 +355,20 @@ export function calculatePivotPoints(
       prev.close < prev.open &&
       high_condition_bear;
 
+    // Swing-break bear (opt-in) — mirror of the bull branch above: bull, bull, then ONE bear
+    // bar CLOSING below both bull lows, at an N-bar swing high.
+    let swingBreakBear = false;
+    if (swingBreakBars > 0 && i >= swingBreakBars + 2 && lastBearBarIndex !== i - 1 &&
+        prev2.close > prev2.open && prev.close > prev.open && current.close < current.open &&
+        current.close < Math.min(prev.low, prev2.low)) {
+      const patHigh = Math.max(prev2.high, prev.high, current.high);
+      let priorHigh = -Infinity;
+      for (let k = i - 2 - swingBreakBars; k <= i - 3; k++) priorHigh = Math.max(priorHigh, candles[k].high);
+      swingBreakBear = patHigh >= priorHigh;
+    }
+
     // Combined bearish signal
-    const bearishPivot = condition1_bear_or || (condition1_bear && condition3_bear);
+    const bearishPivot = condition1_bear_or || (condition1_bear && condition3_bear) || swingBreakBear;
 
     if (bearishPivot && i - lastBearBarIndex >= minGapBars) {
       // Logic for Short SL Distance: abs(max(high[0-4]) - close[0]) + 2
@@ -709,18 +782,21 @@ function runAlBrooks(
 
 // Keyed by minGapBars as well as the candles array, same two-level shape as emaCache /
 // atrCache below — a changed Session Settings gap must not be served a stale pivot list.
-const pivotPointsCache = new WeakMap<Candle[], Map<number, PivotPoint[]>>();
+// Inner key is `${minGapBars}:${swingBreakBars}` so either setting changing misses the cache.
+const pivotPointsCache = new WeakMap<Candle[], Map<string, PivotPoint[]>>();
 
-function getFullPivotPoints(candles: Candle[], minGapBars: number): PivotPoint[] {
+function getFullPivotPoints(candles: Candle[], opts: number | PivotOptions): PivotPoint[] {
+  const o = normalizePivotOptions(opts);
+  const key = pivotOptionsKey(o);
   let byGap = pivotPointsCache.get(candles);
   if (!byGap) {
     byGap = new Map();
     pivotPointsCache.set(candles, byGap);
   }
-  let cached = byGap.get(minGapBars);
+  let cached = byGap.get(key);
   if (!cached) {
-    cached = calculatePivotPoints(candles, minGapBars);
-    byGap.set(minGapBars, cached);
+    cached = calculatePivotPoints(candles, o);
+    byGap.set(key, cached);
   }
   return cached;
 }
@@ -730,9 +806,9 @@ function getFullPivotPoints(candles: Candle[], minGapBars: number): PivotPoint[]
 export function getPivotPointsUpTo(
   candles: Candle[],
   endIndex: number,
-  minGapBars: number = DEFAULT_MIN_PIVOT_GAP_BARS,
+  opts: number | PivotOptions = DEFAULT_MIN_PIVOT_GAP_BARS,
 ): PivotPoint[] {
-  const full = getFullPivotPoints(candles, minGapBars);
+  const full = getFullPivotPoints(candles, opts);
   // barIndex is strictly ascending in `full`, so binary-search the cut point
   // instead of an O(full.length) filter on every call.
   let lo = 0, hi = full.length;

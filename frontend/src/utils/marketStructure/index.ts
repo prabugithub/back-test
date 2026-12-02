@@ -5,7 +5,7 @@
 // the experimental AdvancedChart layer. Pure and side-effect free; never imports the engine.
 
 import type { Candle, LegSegment } from '../../types';
-import { DEFAULT_MIN_PIVOT_GAP_BARS, MIN_PIVOT_GAP_BARS_MAX, MIN_PIVOT_GAP_BARS_MIN, getAlBrooksRunUpTo, getPivotPointsUpTo } from '../indicators';
+import { getAlBrooksRunUpTo, getPivotPointsUpTo, pivotOptionsFrom, type PivotOptions } from '../indicators';
 import { buildLegSequence } from '../legSequence';
 import { resolveStructureParams, type StructureConfig } from './params';
 import { buildStructureTimeline } from './timeline';
@@ -30,12 +30,10 @@ export {
   type EpisodeStat, type StructureStats, type DistSummary, type SubKey, type SubRun,
 } from './stats';
 
-// Same clamp as resolveMinPivotGapBars in the engine — duplicated (3 lines) rather than
-// imported, because the engine imports this module.
-function gapOf(config: Partial<StructureConfig>): number {
-  const raw = config.minPivotGapBars ?? DEFAULT_MIN_PIVOT_GAP_BARS;
-  if (!Number.isFinite(raw)) return DEFAULT_MIN_PIVOT_GAP_BARS;
-  return Math.min(MIN_PIVOT_GAP_BARS_MAX, Math.max(MIN_PIVOT_GAP_BARS_MIN, Math.floor(raw)));
+// Same resolution as resolvePivotOptions in the engine (both go through indicators'
+// pivotOptionsFrom) — not imported from the engine, because the engine imports this module.
+function gapOf(config: { minPivotGapBars?: number; pivotSwingBreakBars?: number }): PivotOptions {
+  return pivotOptionsFrom(config);
 }
 
 export function getStructureTimeline(candles: Candle[], config: Partial<StructureConfig>): StructureState[] {

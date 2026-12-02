@@ -10,6 +10,8 @@ import {
   DEFAULT_MIN_PIVOT_GAP_BARS,
   MIN_PIVOT_GAP_BARS_MIN,
   MIN_PIVOT_GAP_BARS_MAX,
+  pivotOptionsFrom,
+  type PivotOptions,
   type PivotPoint,
 } from './indicators';
 import {
@@ -426,6 +428,11 @@ export interface AutoBacktestConfig {
   // Clamped to [1, 10] on read; see resolveMinPivotGapBars. 1 = legacy, no suppression.
   minPivotGapBars?: number;
 
+  // Swing-break pivot lookback: bull-bull-bear (bear-bear-bull) where the third bar CLOSES
+  // beyond both prior lows (highs) and one of the 3 bars holds the extreme of the N bars
+  // before the pattern. Clamped to [0, 50] on read; see resolvePivotOptions. 0 = off (default).
+  pivotSwingBreakBars?: number;
+
   // Consecutive directional-break instrumentation — longest unbroken run of prior-high
   // (or prior-low) breaks within the window (Brooks impulse micro-channel)
   consecutiveBreakLookback?: number; // bars looked back for the consecutive-break run search (default 10)
@@ -526,6 +533,14 @@ export function resolveMinPivotGapBars(
   const raw = config.minPivotGapBars ?? DEFAULT_MIN_PIVOT_GAP_BARS;
   if (!Number.isFinite(raw)) return DEFAULT_MIN_PIVOT_GAP_BARS;
   return Math.min(MIN_PIVOT_GAP_BARS_MAX, Math.max(MIN_PIVOT_GAP_BARS_MIN, Math.floor(raw)));
+}
+
+/** Every pivot-affecting setting, clamped, as one stable (interned) object. Pass this — not
+ *  the bare gap — to calculatePivotPoints / getPivotPointsUpTo wherever a config is in hand. */
+export function resolvePivotOptions(
+  config: Pick<AutoBacktestConfig, 'minPivotGapBars' | 'pivotSwingBreakBars'>,
+): PivotOptions {
+  return pivotOptionsFrom(config);
 }
 
 // ─── Regime source ────────────────────────────────────────────────────────────
@@ -933,7 +948,7 @@ export function computeEntryMetrics(
   config: AutoBacktestConfig,
   legWindow?: LegWindow | null
 ): EntryMetricsSnapshot {
-  const pivots = getPivotPointsUpTo(candles, currentIndex, resolveMinPivotGapBars(config));
+  const pivots = getPivotPointsUpTo(candles, currentIndex, resolvePivotOptions(config));
   const pivotSeqStats = getPivotSequenceStats(pivots, 4);
 
   const leg = legWindow && legWindow.endIndex >= 0 ? legWindow : null;
@@ -1135,7 +1150,7 @@ export function evaluateAutoSignals(
   // Pre-compute indicators (shared across every regime's evaluation below) —
   // cached lookups against the full candles array so a bar-by-bar auto-backtest
   // run doesn't re-derive pivots/AlBrooks/EMA/ATR from scratch every single bar.
-  const pivots = getPivotPointsUpTo(candles, currentIndex, resolveMinPivotGapBars(config));
+  const pivots = getPivotPointsUpTo(candles, currentIndex, resolvePivotOptions(config));
   const alBrooks = getAlBrooksMarkersUpTo(candles, currentIndex);
   const ema21 = getEmaAt(candles, currentIndex, 21);
   const ema60 = getEmaAt(candles, currentIndex, 60);
@@ -1795,7 +1810,7 @@ export function previewEntryHook(
 ): boolean | undefined {
   const resolved = resolveEntryHook(rules);
   if (!resolved) return undefined;
-  const pivots = getPivotPointsUpTo(candles, currentIndex, resolveMinPivotGapBars(config));
+  const pivots = getPivotPointsUpTo(candles, currentIndex, resolvePivotOptions(config));
   const currentPivot = pivots.find(p => p.time === candles[currentIndex].timestamp) ?? null;
   const trigger = resolveHookTrigger(
     rules, hookTriggerAt(candles, currentIndex), currentPivot, pivots, currentIndex, candles
@@ -2162,7 +2177,7 @@ const resolveExitRules = (
   if (entryRegime) return config[entryRegime];
   // Restored old session with an open auto position but no stamped regime —
   // fall back to the regime the current LT structure maps to.
-  const pivots = getPivotPointsUpTo(candles, currentIndex, resolveMinPivotGapBars(config));
+  const pivots = getPivotPointsUpTo(candles, currentIndex, resolvePivotOptions(config));
   const { ltMarket } = resolveLtMarketAt(candles, currentIndex, pivots, config);
   return config[getRegimeKey(ltMarket)];
 };
@@ -2191,7 +2206,7 @@ export function evaluateTrailStop(
   };
 
   if (rules.exitTrailPivot) {
-    const pivots = getPivotPointsUpTo(candles, currentIndex - 1, resolveMinPivotGapBars(config));
+    const pivots = getPivotPointsUpTo(candles, currentIndex - 1, resolvePivotOptions(config));
     let pivot: PivotPoint | null = null;
     for (let i = pivots.length - 1; i >= 0; i--) {
       if (pivots[i].type === (isLong ? 'bullish' : 'bearish')) { pivot = pivots[i]; break; }
@@ -2365,7 +2380,7 @@ export function evaluateAutoExitSignal(
 
   // 1. REVERSAL — LT structure against the position for N consecutive checks
   if (runBuiltIns && rules.exitOnReversal) {
-    const pivots = getPivotPointsUpTo(candles, currentIndex, resolveMinPivotGapBars(config));
+    const pivots = getPivotPointsUpTo(candles, currentIndex, resolvePivotOptions(config));
     const { ltMarket } = resolveLtMarketAt(candles, currentIndex, pivots, config);
     const isAgainst = isLong ? ltMarket.startsWith('Bear') : ltMarket.startsWith('Bull');
     const isWith = isLong ? ltMarket.startsWith('Bull') : ltMarket.startsWith('Bear');
@@ -2459,7 +2474,7 @@ function runExitHookAt(
   const logs: string[] = [];
 
   const env = (): ExitHookEnv => {
-    const pivots = getPivotPointsUpTo(candles, currentIndex, resolveMinPivotGapBars(config));
+    const pivots = getPivotPointsUpTo(candles, currentIndex, resolvePivotOptions(config));
     const { ltMarket, htMarket } = resolveLtMarketAt(candles, currentIndex, pivots, config);
     // The newest COMPLETED leg on the POSITION's side — the same window the old built-in
     // leg-decay check graded, which is what lets the ported 'leg-decay' hook behave
@@ -2524,9 +2539,9 @@ export function countActiveExitMechanisms(rules: RegimeRules): number {
 export function getCurrentMarketState(
   candles: Candle[],
   currentIndex: number,
-  // Resolve from the active AutoBacktestConfig via resolveMinPivotGapBars so the header
+  // Resolve from the active AutoBacktestConfig via resolvePivotOptions so the header
   // readout classifies structure off the same pivot set the engine trades off.
-  minPivotGapBars: number = DEFAULT_MIN_PIVOT_GAP_BARS,
+  minPivotGapBars: number | PivotOptions = DEFAULT_MIN_PIVOT_GAP_BARS,
   // Optional so the readout honours Session Settings → Regime source. Omitted = EMA read.
   config?: AutoBacktestConfig,
 ): { ltMarket: string; htMarket: string; regime: RegimeKey } {

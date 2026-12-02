@@ -24,7 +24,7 @@
 // buffer = breakFrac × median swing size of the segment (fallback: recent swings overall).
 
 import type { Candle } from '../../types';
-import { getPivotPointsUpTo } from '../indicators';
+import { getPivotPointsUpTo, type PivotOptions } from '../indicators';
 import type { StructureParams } from './params';
 import { paramsKey } from './params';
 import { buildSwings, fitLine, mean, median, mergePoint } from './swings';
@@ -176,7 +176,7 @@ const timelineCache = new WeakMap<Candle[], Map<string, StructureState[]>>();
 
 export function buildStructureTimeline(
   candles: Candle[],
-  minGapBars: number,
+  minGapBars: number | PivotOptions,
   params: StructureParams,
 ): StructureState[] {
   const key = paramsKey(params, minGapBars);
@@ -193,7 +193,7 @@ export function buildStructureTimeline(
   return states;
 }
 
-function computeTimeline(candles: Candle[], minGapBars: number, params: StructureParams): StructureState[] {
+function computeTimeline(candles: Candle[], minGapBars: number | PivotOptions, params: StructureParams): StructureState[] {
   const n = candles.length;
   const states: StructureState[] = new Array(n);
   if (n === 0) return states;
