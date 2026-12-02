@@ -14,6 +14,8 @@ import {
   type CandleMetrics, type Dist, type Outcome, type OutcomeArrays, type OutcomeSummary, type PatternKey,
 } from '../utils/candleStats';
 import { PageNavTabs, type ActivePage } from './PageNavTabs';
+import { YearDistribution } from './candleStats/YearDistribution';
+import { DoublePatternsSection } from './candleStats/DoublePatternsSection';
 
 // Candle-level statistics (utils/candleStats): size distributions in points / % of price /
 // × recent average, doji counts, bull-bear and trend-range splits, and what price did after a
@@ -199,6 +201,13 @@ export function CandleStatsPage({ onNavigate }: Props) {
     }
     return { all, base, sel, noDir, noCtx, yearOnly, noSize, noRun, noShape };
   }, [pass, end]);
+
+  // Every filter except years and size — for the by-year distribution.
+  const noYearSize = useMemo(
+    () => sets.all.filter(i => pass.dir(i) && pass.ctx(i) && pass.run(i) && pass.shape(i) && pass.hind(i)),
+    [sets.all, pass],
+  );
+  const yearOf = useCallback((i: number) => metrics.year[i], [metrics]);
 
   const ov = useCallback((idx: number[]) => (st.deOverlap ? deOverlap(idx, horizon) : idx), [st.deOverlap, horizon]);
   const selOut = useMemo(() => summarizeOutcomes(outcomes, ov(sets.sel)), [outcomes, sets.sel, ov]);
@@ -421,6 +430,13 @@ export function CandleStatsPage({ onNavigate }: Props) {
               />
             </Section>
 
+            <Section title={`${sizeName} distribution by year (${UNIT_LABEL[unit]})`}
+              hint="Ignores the Years filter (every other filter applied, size filter ignored), so the years can be compared. Click a year to filter to it.">
+              <YearDistribution m={metrics} sizeArr={sizeArr} unit={unit} sizeName={sizeName} idx={noYearSize}
+                outcomes={outcomes} ov={ov} yearFrom={st.yearFrom} yearTo={st.yearTo}
+                onPickYear={y => (st.yearFrom === y && st.yearTo === y ? patch({ yearFrom: null, yearTo: null }) : patch({ yearFrom: y, yearTo: y }))} />
+            </Section>
+
             <Section title="Bull vs Bear vs Doji" hint="median · IQR-mean · mean · [p25–p75] · p90 — every other filter applied. Outcome % read in the candle's direction (a doji takes the side it closed on).">
               <SplitTable
                 cols={[['Bull', sets.noDir.filter(i => metrics.dir[i] === DIR_BULL)], ['Bear', sets.noDir.filter(i => metrics.dir[i] === DIR_BEAR)], ['Doji', sets.noDir.filter(i => metrics.dir[i] === DIR_DOJI)]]}
@@ -456,6 +472,12 @@ export function CandleStatsPage({ onNavigate }: Props) {
 
             <Section title="By year" hint="Points grow with the index level; % of price stays comparable. Use this to check whether behaviour drifts across years.">
               <YearTable m={metrics} idx={sets.sel} big={big} outcomes={outcomes} ov={ov} />
+            </Section>
+
+            <Section title="Double tops & bottoms"
+              hint="The Climax exits' double top / bottom (Session Settings → Double Top Gap · Max Gap · Tol · Reversal) over the whole history, by the year of the second top. Years filter and 'Stop at replay bar' apply; candle filters do not. Stop = beyond the higher top, target = neckline − height.">
+              <DoublePatternsSection candles={candles} config={config as unknown as Record<string, unknown>} end={end}
+                yearOf={yearOf} yearPass={pass.year} onReview={startReview} />
             </Section>
 
             <ExtraAids m={metrics} idx={sets.sel} big={big} outcomes={outcomes} ov={ov} sessionStop={st.sessionStop} />
