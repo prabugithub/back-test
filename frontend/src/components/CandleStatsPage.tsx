@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpDown, CandlestickChart, Crosshair, Play, RotateCcw } from 'lucide-react';
 import { useSessionStore } from '../stores/sessionStore';
 import { useNotificationStore } from '../stores/notificationStore';
 import { tallyVerdicts, useChartReviewStore, type ReviewItem, type ReviewOverlay } from '../stores/chartReviewStore';
 import { formatTimestamp } from '../utils/formatters';
-import { getStructureTimeline } from '../utils/marketStructure';
+import { getStructureCtx } from '../utils/candleStats/structureCtx';
 import { DEFAULT_CLIMAX_EXIT } from '../strategies/exits/climax';
 import {
   CTX_DOWN, CTX_RANGE, CTX_UP, DIR_BEAR, DIR_BULL, DIR_DOJI, OUTCOMES, OUTCOME_NONE, PATTERNS, PATTERN_LABEL, PATTERN_TIP,
@@ -98,12 +98,55 @@ function arrFor(m: CandleMetrics, part: 'range' | 'body' | 'upWick' | 'loWick', 
   return m[`${part}${suf}` as keyof CandleMetrics] as Float64Array;
 }
 
-interface Props { onNavigate: (page: ActivePage) => void }
+interface Props {
+  onNavigate: (page: ActivePage) => void;
+  /** False while another page is shown: the page stays mounted but frozen (see below). */
+  active: boolean;
+}
 
-export function CandleStatsPage({ onNavigate }: Props) {
-  const candles = useSessionStore(s => s.candles);
-  const currentIndex = useSessionStore(s => s.currentIndex);
-  const config = useSessionStore(s => s.autoBacktestConfig);
+// Stable empty history for the first (instant) paint, before the deferred stats pass.
+const NO_CANDLES: ReturnType<typeof useSessionStore.getState>['candles'] = [];
+const REPLAY_DEBOUNCE_MS = 300;
+type StoreState = ReturnType<typeof useSessionStore.getState>;
+
+// memo: App re-renders don't re-render this (large) tree; only `active` / store changes do.
+export const CandleStatsPage = memo(CandleStatsPageInner);
+
+function CandleStatsPageInner({ onNavigate, active }: Props) {
+  // Kept mounted between visits so results survive (e.g. chart review ↔ this tab). While hidden,
+  // the selectors return the values last seen while active, so store changes (data loads, replay
+  // steps) neither re-render nor recompute it; on return it catches up only if something changed.
+  const seen = useRef<{ candles: StoreState['candles']; currentIndex: number; config: StoreState['autoBacktestConfig'] | null }>(
+    { candles: NO_CANDLES, currentIndex: 0, config: null },
+  );
+  const liveCandles = useSessionStore(s => (active ? s.candles : seen.current.candles));
+  const currentIndex = useSessionStore(s => (active ? s.currentIndex : seen.current.currentIndex));
+  const liveConfig = useSessionStore(s => (active || !seen.current.config ? s.autoBacktestConfig : seen.current.config));
+  useEffect(() => {
+    if (active) seen.current = { candles: liveCandles, currentIndex, config: liveConfig };
+  }, [active, liveCandles, currentIndex, liveConfig]);
+  // Structure labels (trend/range per bar) come from a background worker (utils/candleStats/
+  // structureCtx), usually prewarmed on data load — that pass is ~1 s on full history. Until they
+  // arrive, the previous results stay on screen with "updating…".
+  const [ready, setReady] = useState<{ candles: StoreState['candles']; config: StoreState['autoBacktestConfig']; ctx: Uint8Array } | null>(null);
+  useEffect(() => {
+    let live = true;
+    getStructureCtx(liveCandles, liveConfig).then(ctx => { if (live) setReady({ candles: liveCandles, config: liveConfig, ctx }); });
+    return () => { live = false; };
+  }, [liveCandles, liveConfig]);
+  // The stats below still scan the whole history on the main thread (~0.3 s). Deferred so the
+  // page paints first and that pass runs in a background render.
+  const shown = useDeferredValue(ready, null);
+  const candles = shown?.candles ?? NO_CANDLES;
+  const config = shown?.config ?? liveConfig;
+  const ctx = shown?.ctx ?? null;
+  const computing = !shown || shown.candles !== liveCandles || shown.config !== liveConfig;
+  // "Stop at replay bar": recompute only once stepping pauses, not on every bar.
+  const [replayIndex, setReplayIndex] = useState(currentIndex);
+  useEffect(() => {
+    const t = setTimeout(() => setReplayIndex(currentIndex), REPLAY_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [currentIndex]);
   const isLiveMode = useSessionStore(s => s.isLiveMode);
   const setCurrentIndex = useSessionStore(s => s.setCurrentIndex);
 
@@ -123,13 +166,13 @@ export function CandleStatsPage({ onNavigate }: Props) {
   const { unit, measure } = st;
 
   const n = candles.length;
-  const end = st.toReplay ? Math.min(currentIndex, n - 1) : n - 1;
+  const end = st.toReplay ? Math.min(replayIndex, n - 1) : n - 1;
 
-  const states = useMemo(() => getStructureTimeline(candles, config), [candles, config]);
-  const metrics = useMemo(
-    () => computeCandleMetrics(candles, states, { lookback, dojiBrr: st.dojiPct / 100 }),
-    [candles, states, lookback, st.dojiPct],
-  );
+  const metrics = useMemo(() => {
+    const m = computeCandleMetrics(candles, null, { lookback, dojiBrr: st.dojiPct / 100 });
+    if (ctx && ctx.length === m.n) m.ctx.set(ctx); // same CTX_* codes computeCandleMetrics derives from states
+    return m;
+  }, [candles, ctx, lookback, st.dojiPct]);
   const outcomes = useMemo(
     () => computeOutcomes(candles, metrics, { horizon, sessionStop: st.sessionStop, endIndex: end }),
     [candles, metrics, horizon, st.sessionStop, end],
@@ -276,6 +319,7 @@ export function CandleStatsPage({ onNavigate }: Props) {
             <h2 className="text-xl font-bold text-slate-800 tracking-tight">Candle Statistics</h2>
             <p className="text-slate-500 text-xs font-medium">
               {(end + 1).toLocaleString()} candles · sizes, dojis, big candles and what came next
+              {computing && <span className="text-indigo-600"> · updating…</span>}
             </p>
           </div>
         </div>
@@ -390,7 +434,7 @@ export function CandleStatsPage({ onNavigate }: Props) {
           </div>
         )}
 
-        {empty ? <div className="text-center text-slate-400 py-20">No candles loaded.</div> : (
+        {empty ? <div className="text-center text-slate-400 py-20">{computing ? 'Computing statistics…' : 'No candles loaded.'}</div> : (
           <>
             {/* Census */}
             <div className="grid grid-cols-2 md:grid-cols-5 gap-4">

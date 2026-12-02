@@ -25,6 +25,7 @@ import { PageNavTabs, type ActivePage } from './components/PageNavTabs';
 import { StructureStatsPage } from './components/StructureStatsPage';
 import { CandleStatsPage } from './components/CandleStatsPage';
 import { ChartReviewNavigator } from './components/ChartReviewNavigator';
+import { startStructureCtxPrewarm } from './utils/candleStats/structureCtxPrewarm';
 
 const queryClient = new QueryClient();
 
@@ -33,6 +34,8 @@ function App() {
 
   // Trading-charge rates are global (Firestore appSettings/charges) — pull them once.
   useEffect(() => { void hydrateChargesSettings(); }, []);
+  // Candles tab: compute structure labels in a background worker after each data load.
+  useEffect(() => startStructureCtxPrewarm(), []);
 
   // Which full-page view is showing (chart / trade log / backtest / dashboard) and which of
   // them have been opened at least once. Pages stay mounted (hidden via CSS) after their first
@@ -180,9 +183,11 @@ function App() {
                   <StructureStatsPage onNavigate={navigateTo} />
                 </div>
               )}
+              {/* Stays mounted after the first visit so its results survive navigation; `active`
+                  freezes it while hidden so it doesn't recompute behind the chart. */}
               {visitedPages.has('candleStats') && (
                 <div style={{ display: activePage === 'candleStats' ? undefined : 'none' }}>
-                  <CandleStatsPage onNavigate={navigateTo} />
+                  <CandleStatsPage onNavigate={navigateTo} active={activePage === 'candleStats'} />
                 </div>
               )}
               {visitedPages.has('backtest') && (

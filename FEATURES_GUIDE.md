@@ -929,6 +929,12 @@ Swing points are rebuilt from the whole episode. The classifier caps its window 
 
 This page gives descriptive statistics of the loaded candles themselves (not trade results): how big they are, how many are dojis or big candles, and what price did after them. It is read-only. Every control is saved per browser in `localStorage['candleStats.filter']`.
 
+**Performance.**
+- After the first visit the page stays loaded but frozen while another tab is shown, so data loads and replay steps don't recalculate it. Returning with the same data is instant.
+- The trend/range labels (the ~1 s full-history structure pass) are computed in a background Web Worker (`utils/candleStats/structureCtx.ts`). It starts 1 s after each data load or settings change, but not in live mode, so the tab usually finds them ready.
+- While new results are calculated, the old ones stay on screen with **updating…**.
+- With *Stop at replay bar* on, the stats recalculate 0.3 s after replay stops moving.
+
 - **Units:** *% of price* (default; candle ÷ its open × 100, so 2015 and 2025 NIFTY compare), *× avg range* (candle ÷ mean range of the baseline bars before it, which also removes volatility regimes), or *Points*. *Size by* picks Range (high − low) or Body (|close − open|) for the size filter and histogram.
 - **Header controls:**
   - **Year** (first control): **All** or one year. Once a year is picked, an optional **to** end year turns it into a custom range (*only* = that year alone).

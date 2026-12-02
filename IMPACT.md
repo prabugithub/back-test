@@ -756,7 +756,12 @@ Follow-up to the `TradeHistoryDialog` full-page conversion above: the four full-
 - **Climax exit coupling:** the × avg baseline and the default big-candle rule mirror `isClimaxBar` (`strategies/exits/climax.ts`): mean range of exactly `climaxExitLookback` prior bars, ratio ≥ `climaxExitMultiple`. Look-ahead defaults to `climaxReversalWindow`. **If `isClimaxBar` semantics or the `DEFAULT_CLIMAX_EXIT` keys change, update `computeCandleMetrics` and the page defaults.** `scripts/candleStats.ts` asserts that the two counts match.
 - **Structure context:** `ctx` comes from `getStructureTimeline(candles, config)` (the WeakMap-memoised timeline shared with the Structure page and chart layer). The page assumes one state per bar index.
 - **Timestamps:** accepts seconds or ms. IST day / year / minute use the `istDayIndex` offset (`utils/sessionDay.ts`).
-- **New full-page view:** `ActivePage` gained `'candleStats'` (`PageNavTabs.tsx`) and it is mounted in `App.tsx` with the `visitedPages` + hidden-style pattern.
+- **New full-page view:** `ActivePage` gained `'candleStats'` (`PageNavTabs.tsx`) and it is mounted in `App.tsx` with the `visitedPages` + hidden-style pattern. It is `memo`-wrapped and takes an `active` prop. While it is inactive, its store selectors return the last values seen while active, so a hidden page never re-renders or recomputes.
+- **Structure labels off-thread:**
+  - `utils/candleStats/structureCtx.ts` and `structureCtx.worker.ts` run `getStructureTimeline` in a Web Worker and return a per-bar `CTX_*` `Uint8Array`, which the page writes into `metrics.ctx`.
+  - Results are cached per candles array + `paramsKey`. If the worker fails, the calculation falls back to the main thread.
+  - `structureCtxPrewarm.ts` is started once from `App.tsx`. It subscribes to the store's `candles`, `autoBacktestConfig` and `isLiveMode` and prewarms after a 1 s debounce; it does not run in live mode.
+  - **If `StructureState.broad` or the `CTX_*` mapping in `computeCandleMetrics` changes, update `computeStructureCtx` to match.**
 - Check: `npx tsx scripts/candleStats.ts` (optionally `--json <local market-data file>`).
 - **Size distribution by year** (`components/candleStats/YearDistribution.tsx`): pure display. The page passes `noYearSize` (every filter except years and size, built from `pass` + `sets.all`) and the page's `sizeArr`. The month comes from `metrics.day` (IST day index → UTC date), so it depends on `istDayIndex` staying a whole-day IST index.
 - **Double tops & bottoms** (`utils/candleStats/doublePatterns.ts`, `components/candleStats/DoublePatternsSection.tsx`):
