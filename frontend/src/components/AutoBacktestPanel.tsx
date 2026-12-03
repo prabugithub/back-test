@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { useSessionStore } from '../stores/sessionStore';
 import { StrategyReport } from './strategy-report/StrategyReport';
+import { startTradeReview } from './strategy-report/tradeReview';
 import { PnLPeriodReport } from './PnLPeriodReport';
 import { PromptDialog } from './PromptDialog';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -574,6 +575,7 @@ export function AutoBacktestPanel({ onNavigate, hidden }: AutoBacktestPanelProps
                 chargesConfig={showCharges ? chargesConfig : undefined}
                 declines={lastHookDiagnostics?.declines}
                 onJump={jumpToTrade}
+                onReview={(rows, startId) => startTradeReview(rows, startId, () => onNavigate('chart'))}
                 candles={candles}
               />
             </div>

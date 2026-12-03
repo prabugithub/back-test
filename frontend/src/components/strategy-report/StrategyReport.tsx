@@ -4,7 +4,7 @@ import type { Candle, Trade } from '../../types';
 import type { AutoBacktestConfig } from '../../utils/autoBacktestEngine';
 import type { ChargesConfig } from '../../utils/charges';
 import {
-  type DimKey, type ReportFilter, type Stats,
+  type DimKey, type ReportFilter, type ReportTrade, type Stats,
   DIMENSIONS, DEFAULT_GIVEBACK_THRESHOLD_R, applyFilters, attachExcursions, buildReportRows, buildScorecard, computeStats, fmtMoney, fmtPF, fmtR,
   formatDimValue, groupRows, pushFilters, sortDimValues,
   pfColor, pnlColor,
@@ -23,6 +23,8 @@ interface Props {
   /** hookDiagnostics.declines of the latest run in this session (undefined after a restore). */
   declines?: Record<string, number>;
   onJump: (tsSec: number) => void;
+  /** Start a chart review over these trades (strategy-report/tradeReview). */
+  onReview: (rows: ReportTrade[], startId: string | null) => void;
   /** Loaded candles — the peak-profit (giveback) measures are read off these. */
   candles: Candle[];
 }
@@ -63,8 +65,11 @@ function KpiStrip({ s, net }: { s: Stats; net: boolean }) {
   );
 }
 
-export function StrategyReport({ trades, config, chargesConfig, declines, onJump, candles }: Props) {
+export function StrategyReport({ trades, config, chargesConfig, declines, onJump, onReview, candles }: Props) {
   const [filters, setFilters] = useState<ReportFilter[]>([]);
+  // Giveback scatter's "Given back ≥ X R" (0 = off). Narrows the scatter AND the trade list only —
+  // KPIs / scorecard / breakdown stay on the drilled set. Same rule as GivebackSection's scatter.
+  const [minGivebackR, setMinGivebackR] = useState(0);
   const [showTrades, setShowTrades] = useState(true);
   const [thresholdR, setThresholdR] = useState(readThreshold);
   const changeThreshold = (r: number) => {
@@ -76,6 +81,12 @@ export function StrategyReport({ trades, config, chargesConfig, declines, onJump
   // Separate memo so moving the threshold re-classifies without re-pairing the fills.
   const allRows = useMemo(() => attachExcursions(baseRows, candles, thresholdR), [baseRows, candles, thresholdR]);
   const rows = useMemo(() => applyFilters(allRows, filters), [allRows, filters]);
+  const listRows = useMemo(
+    () => minGivebackR > 0
+      ? rows.filter(t => t.mfeR !== null && t.finalR !== null && t.mfeR - Math.max(t.finalR, 0) >= minGivebackR)
+      : rows,
+    [rows, minGivebackR],
+  );
   const stats = useMemo(() => computeStats(rows), [rows]);
   const sections = useMemo(() => buildScorecard(config, rows, declines), [config, rows, declines]);
   const scale = useMemo(() => sections.reduce((m, sec) => Math.max(m, ...[...sec.entry, ...sec.exit].map(r => Math.abs(r.stats?.net ?? 0))), 0), [sections]);
@@ -155,7 +166,8 @@ export function StrategyReport({ trades, config, chargesConfig, declines, onJump
           <ComponentScorecard sections={sections} scale={scale} hasDeclines={!!declines} onDrill={drill} />
 
           <SectionTitle>Profit giveback — good profit handed back to the market</SectionTitle>
-          <GivebackSection rows={rows} thresholdR={thresholdR} onThresholdChange={changeThreshold} onDrill={drill} onJump={onJump} />
+          <GivebackSection rows={rows} thresholdR={thresholdR} onThresholdChange={changeThreshold} onDrill={drill}
+            minGivebackR={minGivebackR} onMinGivebackChange={setMinGivebackR} onReview={onReview} />
 
           <SectionTitle>Breakdown</SectionTitle>
           <BreakdownPanel rows={rows} pinned={filters.map(f => f.dim)} onDrill={drill} />
@@ -165,14 +177,22 @@ export function StrategyReport({ trades, config, chargesConfig, declines, onJump
 
           <SectionTitle
             right={
-              <button onClick={() => setShowTrades(v => !v)} className="text-[10px] text-indigo-600 hover:underline">
-                {showTrades ? 'Hide' : 'Show'}
-              </button>
+              <span className="flex items-center gap-2">
+                {minGivebackR > 0 && (
+                  <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-full border border-amber-300 bg-amber-50 text-[10px] text-amber-800">
+                    Given back ≥ {minGivebackR}R · {listRows.length}/{rows.length}
+                    <button onClick={() => setMinGivebackR(0)} title="Clear the giveback filter"><X size={9} /></button>
+                  </span>
+                )}
+                <button onClick={() => setShowTrades(v => !v)} className="text-[10px] text-indigo-600 hover:underline">
+                  {showTrades ? 'Hide' : 'Show'}
+                </button>
+              </span>
             }
           >
-            Trades ({rows.length}) — click one to open it on the chart
+            Trades ({listRows.length}) — click one to open it on the chart
           </SectionTitle>
-          {showTrades && <TradeList rows={rows} onJump={onJump} />}
+          {showTrades && <TradeList rows={listRows} onJump={onJump} />}
         </>
       )}
     </div>
