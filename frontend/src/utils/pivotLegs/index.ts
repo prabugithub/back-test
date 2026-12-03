@@ -17,7 +17,7 @@
  * swing extremes.
  */
 import type { Candle, LegSegment } from '../../types';
-import { DEFAULT_MIN_PIVOT_GAP_BARS, pivotOptionsFrom, pivotOptionsKey, type PivotOptions } from '../indicators';
+import { DEFAULT_MIN_PIVOT_GAP_BARS, pivotOptionsFrom, pivotOptionsKey, type PivotOptions, type PivotConfigKey } from '../indicators';
 import { buildLegSequence, type LegSequenceDetail } from '../legSequence';
 import type { AutoBacktestConfig } from '../autoBacktestEngine';
 import { runPivotBrooks, type PivotBrooksRun } from './engine';
@@ -26,7 +26,7 @@ export { runPivotBrooks, type PivotBrooksRun } from './engine';
 
 // Same resolution as resolvePivotOptions (both via indicators' pivotOptionsFrom) so this
 // module never imports the engine at runtime (hooks import this; the engine imports hooks).
-export function pivotGapOf(config: Pick<AutoBacktestConfig, 'minPivotGapBars' | 'pivotSwingBreakBars'>): PivotOptions {
+export function pivotGapOf(config: Pick<AutoBacktestConfig, PivotConfigKey>): PivotOptions {
   return pivotOptionsFrom(config);
 }
 

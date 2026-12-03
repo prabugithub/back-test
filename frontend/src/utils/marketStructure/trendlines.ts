@@ -13,7 +13,7 @@
 
 import type { Candle } from '../../types';
 import type { AutoBacktestConfig } from '../autoBacktestEngine';
-import { getPivotPointsUpTo, pivotOptionsKey, type PivotOptions } from '../indicators';
+import { getPivotPointsUpTo, pivotOptionsKey, type PivotOptions, type PivotConfigKey } from '../indicators';
 import { buildSwings, median } from './swings';
 import { pivotsToSwings, raiseDegree, reanchorSwings } from './swingPoints';
 import type { SwingPoint } from './types';
@@ -29,10 +29,10 @@ export interface TrendlineParams {
 
 export type TrendlineConfig = Pick<AutoBacktestConfig,
   | 'trendlineDegree' | 'trendlineWindowPivots' | 'trendlineTolFrac' | 'trendlineMaxViolations'
-  | 'trendlineMinTouches' | 'trendlineTopN' | 'minPivotGapBars' | 'pivotSwingBreakBars'>;
+  | 'trendlineMinTouches' | 'trendlineTopN'> & Pick<AutoBacktestConfig, PivotConfigKey>;
 
 export interface TrendlineParamDef {
-  key: keyof TrendlineConfig;
+  key: Exclude<keyof TrendlineConfig, 'pivotRejectionBreak'>;
   label: string;
   title: string;
   min: number;

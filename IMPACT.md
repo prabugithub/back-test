@@ -329,6 +329,14 @@ securityId / exchangeSegment / dataSource / instrumentType   // sessionConfig, f
 - **Cache keys** use `pivotOptionsKey(opts)` (`"gap:swing"`): `pivotPointsCache`, the `pivotLegs` run cache, the `marketStructure/params.ts` `paramsKey` timeline cache and the `findTrendlinesAt` memo. Any new memo over pivots must key on this, not the bare gap.
 - **`AutoBacktestConfig.pivotSwingBreakBars`** (optional, default `0` = off, clamped `[0, 50]`). It is edited via "Swing-Break Pivot" in `SessionSettingsPanel.tsx` and added to the `StructureConfig` / `TrendlineConfig` Pick types. Turning it on has the same fan-out as changing the gap (below): regimes, pivot filters, SR guard, swings, trendlines, pivot legs and pivot SLs.
 
+### Pivot quality R1, R3 (`utils/pivotQuality.ts`)
+
+- **New module `pivotQuality.ts`**: pure helpers `isDirBar` (R1 close-location / range-vs-average) and `rejectionPivotPrice` (R3). They are called only from `calculatePivotPoints`.
+- **`calculatePivotPoints`**: every `close > open` and `close < open` pattern-bar test (`condition1_*`, `condition1_*_or`, `condition3_*`, swing-break) now goes through `isDirBar`. With R1 off this is the same sign test. R3 is evaluated only when the pattern did not fire. It uses `lastBull/BearBarIndex`: no same-type pivot since the last opposite one. Its price is the rejected extreme, not the bar's high or low, and that price feeds the HH/LH/HL/LL baseline and `slDistance`. All reads are bars ≤ i, so the prefix invariant holds (checked by `scripts/pivotQualitySmoke.ts`).
+- **`PivotOptions` now extends `PivotQualityOptions`** (4 more fields). `pivotOptionsFrom` clamps them, and the intern key and `pivotOptionsKey` include all 6 values. `normalizePivotOptions` fills missing fields with "off", so object literals that carry only `{minGapBars, swingBreakBars}` still work.
+- **`PIVOT_CONFIG_KEYS` / `PivotConfigKey`** (`indicators.ts`) list every pivot-affecting config field. They are used by the `resolvePivotOptions` / `pivotGapOf` Picks, `StructureConfig` / `TrendlineConfig`, and **`structureCtx.ts` `structureFields`**, the worker message. A new pivot setting must be added there, or the Candles-tab worker ignores it. `STRUCTURE_PARAM_DEFS` / `TRENDLINE_PARAM_DEFS` keys exclude the boolean `pivotRejectionBreak`.
+- **`AutoBacktestConfig`**: `pivotMinCloseLocPct`, `pivotMinRangePct`, `pivotRangeAvgBars`, `pivotRejectionBreak`. Inputs are in `SessionSettingsPanel.tsx` under Swing-Break Pivot. Fan-out is the same as the gap (below). R1 removes pivots (sparser structure); R3 adds them.
+
 **Fan-out — raising the gap makes pivots sparser, which moves everything downstream:**
 
 - `analyzeMarketStructure` classifies off `pivots.slice(-4)`, so that 4-pivot window now spans **more bars** → `ltMarket` shifts → a different `RegimeRules` set is routed to. This is the widest-reaching consequence.

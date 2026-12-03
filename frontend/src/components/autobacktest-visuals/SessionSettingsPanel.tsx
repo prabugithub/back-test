@@ -377,6 +377,27 @@ export function SessionSettingsPanel({ config, onChange, isOpen, onClose, onOpen
                   className="w-12 px-1.5 py-1 text-xs border rounded text-center"
                 />
               </div>
+              {([
+                ['pivotMinCloseLocPct', 'Pivot Close Loc %', 0, 90, 0, 'Pivot quality R1: a bull bar must close at least this % of its range above its low (bear: below its high). Pin bars against the push (long wick, close at the wrong end) become neutral. 0 = off.'],
+                ['pivotMinRangePct', 'Pivot Min Range %', 0, 100, 0, 'Pivot quality R1: a pattern bar\'s range must be at least this % of the average range of the previous "Pivot Range Avg Bars" bars. Tiny bars become neutral. Scales with volatility, not price. 0 = off.'],
+                ['pivotRangeAvgBars', 'Pivot Range Avg Bars', 5, 100, 20, 'Window (bars) for the average range used by Pivot Min Range %.'],
+              ] as const).map(([key, label, min, max, def, tip]) => (
+                <div key={key} className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] text-gray-500" title={tip}>{label}</span>
+                  <input
+                    type="number" min={min} max={max} value={config[key] ?? def}
+                    onChange={e => onChange({ [key]: Number(e.target.value) })}
+                    className="w-12 px-1.5 py-1 text-xs border rounded text-center"
+                  />
+                </div>
+              ))}
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] text-gray-500" title="Pivot quality R3: after a pivot, if price swings the other way and then a strong bar (passing the R1 settings) closes beyond every bar since that swing's extreme, emit the missed pivot at that bar, priced at the rejected extreme. Catches rounded tops/bottoms the 3-bar pattern misses. Validate on net P&L: a similar break-pivot idea lowered P&L before.">Rejection Pivot</span>
+                <input
+                  type="checkbox" checked={config.pivotRejectionBreak ?? false}
+                  onChange={e => onChange({ pivotRejectionBreak: e.target.checked })}
+                />
+              </div>
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[10px] text-gray-500" title="Minimum bars a completed breakout leg needs before its strength metrics count — H/L entries with a shorter (or no) leg are blocked while any leg-strength filter is active">Leg Min Bars</span>
                 <input

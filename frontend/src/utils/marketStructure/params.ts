@@ -3,7 +3,7 @@
 // All are ratios of the segment's own swings — no ATR / indicator scaling.
 
 import type { AutoBacktestConfig } from '../autoBacktestEngine';
-import { pivotOptionsKey, type PivotOptions } from '../indicators';
+import { pivotOptionsKey, type PivotOptions, type PivotConfigKey } from '../indicators';
 
 export interface StructureParams {
   maxPivots: number;          // hard cap on the adaptive window (swing points kept per segment)
@@ -20,10 +20,10 @@ export interface StructureParams {
 export type StructureConfig = Pick<AutoBacktestConfig,
   | 'structureMaxPivots' | 'structureMinSwings' | 'structureBreakFrac'
   | 'structureStairsMaxDepth' | 'structureStairsMaxTime' | 'structureAmpRatio'
-  | 'structureTightFrac' | 'structureWedgeConvergence' | 'structureEscapeFrac' | 'minPivotGapBars' | 'pivotSwingBreakBars'>;
+  | 'structureTightFrac' | 'structureWedgeConvergence' | 'structureEscapeFrac'> & Pick<AutoBacktestConfig, PivotConfigKey>;
 
 export interface StructureParamDef {
-  key: keyof StructureConfig;
+  key: Exclude<keyof StructureConfig, 'pivotRejectionBreak'>;
   label: string;
   title: string;
   min: number;

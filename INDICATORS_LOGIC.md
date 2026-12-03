@@ -136,6 +136,17 @@ the **same type**:
 Raising the gap yields a sparser structure skeleton. Because `analyzeMarketStructure` classifies off
 the last **4** pivots, the gap also widens the bar span that regime read covers.
 
+### Pivot Quality (opt-in, `utils/pivotQuality.ts`)
+
+A pivot is only a pivot if price **tried to reverse**. Two optional rules enforce that. Each is off by default. They use ratios of bar ranges, never points.
+
+- **R1 Bar quality**: a pattern bar is bull or bear only if:
+  - Its close is in the correct part of its range: bull `(close−low)/range ≥ minCloseLocPct%`, bear `(high−close)/range ≥ …`. This rules out pin bars against the push.
+  - Optionally, `range ≥ minRangePct%` × the average range of the previous `rangeAvgBars` bars. This rules out tiny bars.
+- **R3 Rejection pivot**: let `b` be the last bullish pivot, with no bearish pivot since it. If `H = max(high(b, i-1])` is above `high[b]`, and bar `i` is an R1-strong bear bar that closes below every low from H's bar to `i-1`, emit a bearish pivot on bar `i` at price `H`. Bullish is the mirror. This catches rounded tops (lower highs before the break) that the 3-bar pattern cannot see.
+
+Both read only bars ≤ i, so the causal and memoization guarantees above still hold.
+
 ---
 
 ## 4. Visualisation (Risk-Reward Lines)

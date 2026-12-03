@@ -12,6 +12,7 @@ import {
   MIN_PIVOT_GAP_BARS_MAX,
   pivotOptionsFrom,
   type PivotOptions,
+  type PivotConfigKey,
   type PivotPoint,
 } from './indicators';
 import {
@@ -433,6 +434,13 @@ export interface AutoBacktestConfig {
   // before the pattern. Clamped to [0, 50] on read; see resolvePivotOptions. 0 = off (default).
   pivotSwingBreakBars?: number;
 
+  // Pivot quality (utils/pivotQuality.ts) — all off by default = legacy pivots. Ratios of
+  // the bars' own ranges, never point thresholds. Clamped in indicators' pivotOptionsFrom.
+  pivotMinCloseLocPct?: number;  // R1: close ≥ % of range from the far end (0–90, 0 = off) — pin bars become neutral
+  pivotMinRangePct?: number;     // R1: bar range ≥ % of avg range of pivotRangeAvgBars (0–100, 0 = off)
+  pivotRangeAvgBars?: number;    // R1: window for that average (5–100, default 20)
+  pivotRejectionBreak?: boolean; // R3: emit the missed pivot when a counter-swing is broken by a strong bar
+
   // Consecutive directional-break instrumentation — longest unbroken run of prior-high
   // (or prior-low) breaks within the window (Brooks impulse micro-channel)
   consecutiveBreakLookback?: number; // bars looked back for the consecutive-break run search (default 10)
@@ -538,7 +546,7 @@ export function resolveMinPivotGapBars(
 /** Every pivot-affecting setting, clamped, as one stable (interned) object. Pass this — not
  *  the bare gap — to calculatePivotPoints / getPivotPointsUpTo wherever a config is in hand. */
 export function resolvePivotOptions(
-  config: Pick<AutoBacktestConfig, 'minPivotGapBars' | 'pivotSwingBreakBars'>,
+  config: Pick<AutoBacktestConfig, PivotConfigKey>,
 ): PivotOptions {
   return pivotOptionsFrom(config);
 }
