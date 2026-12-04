@@ -98,7 +98,7 @@ export function AdvancedChart({
   const [pendingTextPoint, setPendingTextPoint] = useState<Point | null>(null);
   const [pendingCalloutPoints, setPendingCalloutPoints] = useState<{ p1: Point, p2: Point } | null>(null);
   const [isUploadingScreenshot, setIsUploadingScreenshot] = useState(false);
-  const [execPopup, setExecPopup] = useState<{ x: number; y: number; time: number; trades: Trade[]; candleStats?: CandleSizeStats } | null>(null);
+  const [execPopup, setExecPopup] = useState<{ x: number; y: number; time: number; trades: Trade[]; candleStats?: CandleSizeStats; ohlc?: { open: number; high: number; low: number; close: number } } | null>(null);
   // Window for the click popup's "candle size vs average" (Session Settings → Bar range lookback).
   const barRangeLookback = useSessionStore((s) => s.autoBacktestConfig.barRangeLookback ?? 20);
   // A leg/pullback segment the user clicked in the Trade Record popup's Leg Sequence strip —
@@ -774,7 +774,9 @@ export function AdvancedChart({
         setExecPopup(null);
         return;
       }
-      setExecPopup({ x: param.point.x, y: param.point.y, time: param.time as number, trades: clickedTrades, candleStats });
+      const c = idx !== -1 ? visibleCandles[idx] : undefined;
+      const ohlc = c ? { open: c.open, high: c.high, low: c.low, close: c.close } : undefined;
+      setExecPopup({ x: param.point.x, y: param.point.y, time: param.time as number, trades: clickedTrades, candleStats, ohlc });
     };
     chart.subscribeClick(handleClick);
     return () => chart.unsubscribeClick(handleClick);
@@ -1558,6 +1560,36 @@ export function AdvancedChart({
                   </div>
                   {row('Range', cs.range, cs.avgRange, cs.rangeX)}
                   {row('Body', cs.body, cs.avgBody, cs.bodyX)}
+                </div>
+              );
+            })()}
+            {execPopup.ohlc && (() => {
+              const { open, high, low, close } = execPopup.ohlc;
+              const range = high - low;
+              const pct = (v: number) => (Number.isFinite(v) ? `${v.toFixed(2)}%` : '—');
+              const heightPct = open > 0 ? (range / open) * 100 : NaN;
+              const changePct = open > 0 ? ((close - open) / open) * 100 : NaN;
+              const bear = close < open;
+              const bodyPct = range > 0 ? (Math.abs(close - open) / range) * 100 : NaN;
+              // Close location in the candle's own direction (same rule as pivot quality R1):
+              // bull/doji = distance above the low, bear = distance below the high.
+              const closeLocPct = range > 0 ? ((bear ? high - close : close - low) / range) * 100 : NaN;
+              const chgCls = changePct > 0 ? 'text-green-600' : changePct < 0 ? 'text-red-600' : 'text-gray-800';
+              const line = (label: string, value: React.ReactNode, note: string) => (
+                <div className="grid grid-cols-[3rem_1fr_auto] gap-1 items-baseline">
+                  <span className="text-gray-500">{label}</span>
+                  {value}
+                  <span className="text-gray-400 text-[10px]">{note}</span>
+                </div>
+              );
+              return (
+                <div className="px-3 py-2 border-b space-y-0.5">
+                  <div className="text-[10px] uppercase tracking-wide text-gray-400 mb-1">Vs price (of open)</div>
+                  {line('Height', <span className="font-mono text-gray-800">{pct(heightPct)}</span>, 'range ÷ open')}
+                  {line('Change', <span className={`font-mono ${chgCls}`}>{Number.isFinite(changePct) && changePct > 0 ? '+' : ''}{pct(changePct)}</span>, '(close − open) ÷ open')}
+                  <div className="text-[10px] uppercase tracking-wide text-gray-400 mt-1.5 mb-1">Candle</div>
+                  {line('Body', <span className="font-mono text-gray-800">{range > 0 ? `${bodyPct.toFixed(0)}%` : '—'}</span>, 'of range')}
+                  {line('Close', <span className="font-mono text-gray-800">{range > 0 ? `${closeLocPct.toFixed(0)}%` : '—'}</span>, bear ? 'off high' : 'off low')}
                 </div>
               );
             })()}
