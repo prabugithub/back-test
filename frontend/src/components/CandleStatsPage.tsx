@@ -15,6 +15,7 @@ import {
 } from '../utils/candleStats';
 import { PageNavTabs, type ActivePage } from './PageNavTabs';
 import { YearDistribution } from './candleStats/YearDistribution';
+import { YearBucketMatrix } from './candleStats/YearBucketMatrix';
 import { DoublePatternsSection } from './candleStats/DoublePatternsSection';
 
 // Candle-level statistics (utils/candleStats): size distributions in points / % of price /
@@ -475,6 +476,15 @@ function CandleStatsPageInner({ onNavigate, active }: Props) {
               <YearDistribution m={metrics} sizeArr={sizeArr} unit={unit} sizeName={sizeName} idx={noYearSize}
                 outcomes={outcomes} ov={ov} yearFrom={st.yearFrom} yearTo={st.yearTo}
                 onPickYear={y => (st.yearFrom === y && st.yearTo === y ? patch({ yearFrom: null, yearTo: null }) : patch({ yearFrom: y, yearTo: y }))} />
+            </Section>
+
+            <Section title={`${sizeName} buckets by year (${UNIT_LABEL[unit]})`}
+              hint="Same buckets as the histogram, every year side by side. Each cell = % of that year's candles, so each column sums to 100%. Ignores the Years filter. Click a cell to filter to that year and bucket.">
+              <YearBucketMatrix m={metrics} sizeArr={sizeArr} unit={unit} idx={noYearSize} binWidth={binWidth}
+                yearFrom={st.yearFrom} yearTo={st.yearTo} sizeMin={st.sizeMin} sizeMax={st.sizeMax}
+                onPick={(lo, hi, y) => (st.yearFrom === y && st.yearTo === y && st.sizeMin === lo && st.sizeMax === hi
+                  ? patch({ yearFrom: null, yearTo: null, sizeMin: null, sizeMax: null })
+                  : patch({ yearFrom: y, yearTo: y, sizeMin: lo, sizeMax: hi }))} />
             </Section>
 
             <Section title="Bull vs Bear vs Doji" hint="median · IQR-mean · mean · [p25–p75] · p90 — every other filter applied. Outcome % read in the candle's direction (a doji takes the side it closed on).">
