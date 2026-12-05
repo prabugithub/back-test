@@ -476,6 +476,20 @@ export interface AutoBacktestConfig {
   doubleTopMaxGap?: number;       // same hook: most bars between them — how far back the first top/bottom is searched (default 200)
   doubleTopTolFrac?: number;      // same hook: max price gap between the two tops/bottoms, as a fraction of the pattern height (default 0.2)
   doubleTopReversalFrac?: number; // same hook: retrace from the 2nd top/bottom toward the neckline that counts as strong (default 0.5)
+  // Double Sharp Base (strategies/doubleSharpBase.ts) — was the 1st bottom/top a sharp reversal?
+  // Read by Candle Statistics → Double Patterns only. Defaults in DEFAULT_SHARP_BASE.
+  sharpBaseAvgBars?: number;   // bars before the pivot averaged into the range % baseline (default 100)
+  sharpBaseBandMult?: number;  // near-pivot band = avg range % × this (default 3)
+  sharpBaseLeftBars?: number;  // bars before the pivot checked for near closes (default 25)
+  sharpBaseRightBars?: number; // bars after it checked, clipped at the neck bar (default 25)
+  sharpBaseMaxLeft?: number;   // sharp = at most this many near closes on the left (default 3)
+  sharpBaseMaxRight?: number;  // … and on the right (default 3)
+  sharpBaseMaxMidPct?: number;    // … and at most this % of the bars between the two bottoms/tops close near the 1st (default 30; 100 = off)
+  sharpBaseMinHeightBand?: number; // … and the neck is at least this many bands from the 1st bottom/top (default 2; 0 = off)
+  sharpBaseMinGap?: number;        // Candle Stats only: min gap of the DB/DT list, used instead of doubleTopMinGap (default 25, min 2)
+  sharpBaseMaxGap?: number;        // Candle Stats only: max gap, instead of doubleTopMaxGap (default = DEFAULT_CLIMAX_EXIT's)
+  sharpBaseTolFrac?: number;       // Candle Stats only: level tolerance × height, instead of doubleTopTolFrac (default 0.2)
+  sharpBaseReversalFrac?: number;  // Candle Stats only: strong-reversal retrace, instead of doubleTopReversalFrac (default 0.5)
   // Climax Reversal exit (exits/climaxReversal.ts).
   // Baseline is climaxExitLookback; defaults in DEFAULT_CLIMAX_EXIT.
   climaxReversalMultiple?: number; // bar range ÷ baseline that makes a climax bar (default 4.5)

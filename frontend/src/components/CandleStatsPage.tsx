@@ -515,7 +515,7 @@ function CandleStatsPageInner({ onNavigate, active }: Props) {
             </Section>
 
             <Section title="Double tops & bottoms"
-              hint="The Climax exits' double top / bottom (Session Settings → Double Top Gap · Max Gap · Tol · Reversal) over the whole history, by the year of the second top. Years filter and 'Stop at replay bar' apply; candle filters do not. Stop = beyond the higher top, target = neckline − height.">
+              hint="The Climax exits' double top / bottom detector with this section's own settings (Session Settings → Double Sharp Base → Stats Min Gap · Max Gap · Tol · Reversal; the trading Double Top settings are not used) over the whole history, by the year of the second top. Years filter and 'Stop at replay bar' apply; candle filters do not. Stop = beyond the higher top, target = neckline − height.">
               <DoublePatternsSection candles={candles} config={config as unknown as Record<string, unknown>} end={end}
                 yearOf={yearOf} yearPass={pass.year} onReview={startReview} />
             </Section>

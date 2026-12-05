@@ -44,6 +44,7 @@ import {
 import { STRUCTURE_PARAM_DEFS, TRENDLINE_PARAM_DEFS } from '../../utils/marketStructure';
 import { CardShell } from './CardShell';
 import { PivotBarsSection } from './PivotBarsSection';
+import { DoubleSharpBaseSection } from './DoubleSharpBaseSection';
 
 const TREND_DAY_INPUTS: {
   key: keyof typeof DEFAULT_TREND_DAY_WINDOWS; label: string; title: string; min: number; max: number;
@@ -540,6 +541,8 @@ export function SessionSettingsPanel({ config, onChange, isOpen, onClose, onOpen
           </CardShell>
 
           <PivotBarsSection config={config} onChange={onChange} />
+
+          <DoubleSharpBaseSection config={config} onChange={onChange} />
 
           {/* Pivot-only market-structure classifier (utils/marketStructure). Read by the
               Market-step Pivot Structure gate, leg-pattern structure clauses, hook

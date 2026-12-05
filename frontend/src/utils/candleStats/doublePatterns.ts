@@ -23,6 +23,7 @@
 import type { Candle } from '../../types';
 import { getSwingPointsAt, type StructureConfig } from '../marketStructure';
 import { doubleTopSettings, findDoubleTop } from '../../strategies/exits/climax';
+import { bandScale, barMinutes, sharpBaseRead, sharpBaseSettings } from '../../strategies/doubleSharpBase';
 
 export type DoubleKind = 'top' | 'bottom';
 export type DoubleStage = 'broken' | 'confirmed' | 'pending';
@@ -48,6 +49,19 @@ export interface DoublePattern {
   resultBar: number;
   /** Best excursion toward the target, in R (R = confirm close → stop), up to the result. */
   mfeR: number;
+  /** Double Sharp Base (strategies/doubleSharpBase.ts) of top 1: near closes left / right of it
+   *  (right side stops at the neck bar), the band used, and the verdict. null = no baseline. */
+  leftCloses: number | null; rightCloses: number | null; bandPct: number | null; sharp: boolean | null;
+  /** % of bars between the two tops closing in the band, and the neck distance in bands. */
+  midPct: number | null; heightBands: number | null;
+}
+
+/** Stats Min Gap when unset (same value Double Top Gap defaults to). */
+export const DEFAULT_STATS_MIN_GAP = 25;
+/** Candle Stats min gap from Session Settings → Double Sharp Base → Stats Min Gap. */
+export function statsMinGap(v: unknown): number {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 2 ? Math.floor(n) : DEFAULT_STATS_MIN_GAP;
 }
 
 export interface DoubleSettings { minGap: number; maxGap: number; tolFrac: number; reversalFrac: number }
@@ -59,12 +73,23 @@ export interface DoubleSettings { minGap: number; maxGap: number; tolFrac: numbe
 export function findDoublePatterns(
   candles: readonly Candle[], config: Partial<StructureConfig> & Record<string, unknown>, endIndex = candles.length - 1,
 ): { patterns: DoublePattern[]; settings: DoubleSettings } {
-  const settings = doubleTopSettings(config as Parameters<typeof doubleTopSettings>[0]);
+  // Detection settings here are Session Settings → Double Sharp Base → Stats Min Gap / Max Gap /
+  // Tol / Reversal ALWAYS, never Double Top Gap / Max Gap / Tol / Reversal (those are for
+  // trading: the Climax exits and the Double Top Guard). Unset → the same defaults.
+  const num = (v: unknown) => (typeof v === 'number' ? v : undefined);
+  const settings = doubleTopSettings({
+    doubleTopMinGap: statsMinGap(config.sharpBaseMinGap),
+    doubleTopMaxGap: num(config.sharpBaseMaxGap),
+    doubleTopTolFrac: num(config.sharpBaseTolFrac),
+    doubleTopReversalFrac: num(config.sharpBaseReversalFrac),
+  });
   const { minGap, maxGap, tolFrac, reversalFrac } = settings;
   const out: DoublePattern[] = [];
   const end = Math.min(endIndex, candles.length - 1);
   if (end < 2) return { patterns: out, settings };
   const points = getSwingPointsAt(candles as Candle[], end, 0, config, 1);
+  const sharpS = sharpBaseSettings(config as Parameters<typeof sharpBaseSettings>[0]);
+  const sharpScale = bandScale(barMinutes(candles));
 
   for (let j = 0; j < points.length; j++) {
     const top = points[j].type === 'high';
@@ -107,6 +132,7 @@ export function findDoublePatterns(
     }
 
     const neck = dt.price(dt.neckX);
+    const sb = sharpBaseRead(candles, dt.top1, neckBar, dt.top2, top, sharpS, sharpScale);
     out.push({
       kind: top ? 'top' : 'bottom',
       top1: dt.top1, top2: dt.top2, neckBar,
@@ -115,6 +141,9 @@ export function findDoublePatterns(
       heightPct: neck > 0 ? (100 * dt.height) / neck : NaN,
       tolUsed: dt.height > 0 ? Math.abs(dt.x1 - dt.x2) / dt.height : NaN,
       stage, stageBar, strongBar, result, resultBar, mfeR,
+      leftCloses: sb?.leftCloses ?? null, rightCloses: sb?.rightCloses ?? null,
+      bandPct: sb?.bandPct ?? null, midPct: sb?.midPct ?? null, heightBands: sb?.heightBands ?? null,
+      sharp: sb?.sharp ?? null,
     });
   }
   return { patterns: out, settings };
@@ -122,6 +151,8 @@ export function findDoublePatterns(
 
 export interface DoubleSummary {
   n: number; broken: number; confirmed: number; pending: number; strong: number;
+  /** Patterns whose top 1 is a sharp base (Double Sharp Base settings). */
+  sharp: number;
   /** Of confirmed: */
   target: number; failed: number; open: number; cut: number;
   /** Medians. */
@@ -136,11 +167,12 @@ const median = (a: number[]) => {
 };
 
 export function summarizeDoubles(ps: readonly DoublePattern[]): DoubleSummary {
-  const s: DoubleSummary = { n: ps.length, broken: 0, confirmed: 0, pending: 0, strong: 0, target: 0, failed: 0, open: 0, cut: 0,
+  const s: DoubleSummary = { n: ps.length, broken: 0, confirmed: 0, pending: 0, strong: 0, sharp: 0, target: 0, failed: 0, open: 0, cut: 0,
     barsToConfirm: NaN, barsToResult: NaN, heightPct: NaN, gap: NaN, mfeR: NaN };
   for (const p of ps) {
     s[p.stage]++;
     if (p.strongBar >= 0) s.strong++;
+    if (p.sharp) s.sharp++;
     if (p.result) s[p.result]++;
   }
   const conf = ps.filter(p => p.stage === 'confirmed');
