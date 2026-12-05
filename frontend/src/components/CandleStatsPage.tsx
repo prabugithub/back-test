@@ -14,6 +14,7 @@ import {
   type CandleMetrics, type Dist, type Outcome, type OutcomeArrays, type OutcomeSummary, type PatternKey,
 } from '../utils/candleStats';
 import { PageNavTabs, type ActivePage } from './PageNavTabs';
+import { SessionSettingsButton } from './SessionSettingsButton';
 import { YearDistribution } from './candleStats/YearDistribution';
 import { YearBucketMatrix } from './candleStats/YearBucketMatrix';
 import { DoublePatternsSection } from './candleStats/DoublePatternsSection';
@@ -347,6 +348,7 @@ function CandleStatsPageInner({ onNavigate, active }: Props) {
           <button onClick={() => setSt(DEFAULTS)} className="flex items-center gap-1 text-slate-500 hover:text-slate-800" title="Reset every control to its default">
             <RotateCcw size={12} /> Reset
           </button>
+          <SessionSettingsButton />
         </div>
       </div>
 
