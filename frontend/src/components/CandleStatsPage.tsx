@@ -2,7 +2,7 @@ import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useSta
 import { ArrowUpDown, CandlestickChart, Crosshair, Play, RotateCcw } from 'lucide-react';
 import { useSessionStore } from '../stores/sessionStore';
 import { useNotificationStore } from '../stores/notificationStore';
-import { tallyVerdicts, useChartReviewStore, type ReviewItem, type ReviewOverlay } from '../stores/chartReviewStore';
+import { tallyVerdicts, useChartReviewStore, type ReviewItem, type ReviewOverlay, type ReviewSource } from '../stores/chartReviewStore';
 import { formatTimestamp } from '../utils/formatters';
 import { getStructureCtx } from '../utils/candleStats/structureCtx';
 import { DEFAULT_CLIMAX_EXIT } from '../strategies/exits/climax';
@@ -278,7 +278,9 @@ function CandleStatsPageInner({ onNavigate, active }: Props) {
   // Chart review (stores/chartReviewStore + ChartReviewNavigator): step through `list` on the
   // chart from `startAt`. Candles after the replay bar are handled ONCE up front — one confirm to
   // advance replay to the last of them, instead of a confirm per jump.
-  const startReview = (list: number[], startAt: number, labelOf: (i: number) => string, overlayOf?: (i: number) => ReviewOverlay | undefined) => {
+  // `rebuild` (optional): lets the open review follow its settings (hooks/useReviewSourceRefresh.ts).
+  const startReview = (list: number[], startAt: number, labelOf: (i: number) => string, overlayOf?: (i: number) => ReviewOverlay | undefined,
+    rebuild?: { source: ReviewSource; sourceKey: string }) => {
     if (list.length === 0) return;
     let maxIdx = -1, ahead = 0;
     for (const i of list) { if (i > maxIdx) maxIdx = i; if (i > currentIndex) ahead++; }
@@ -299,7 +301,7 @@ function CandleStatsPageInner({ onNavigate, active }: Props) {
     }
     const items: ReviewItem[] = usable.map(i => ({ index: i, timestamp: candles[i].timestamp, label: labelOf(i), overlay: overlayOf?.(i) }));
     const pos = Math.max(0, usable.indexOf(startAt));
-    useChartReviewStore.getState().start(items, pos, 'candleStats', candles[0]?.timestamp ?? null);
+    useChartReviewStore.getState().start(items, pos, 'candleStats', candles[0]?.timestamp ?? null, rebuild?.source, rebuild?.sourceKey);
     onNavigate('chart');
   };
 

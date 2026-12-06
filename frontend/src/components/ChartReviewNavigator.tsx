@@ -4,6 +4,7 @@ import { useSessionStore } from '../stores/sessionStore';
 import { useNotificationStore } from '../stores/notificationStore';
 import { tallyVerdicts, useChartReviewStore, type Verdict } from '../stores/chartReviewStore';
 import { formatTimestamp } from '../utils/formatters';
+import { useReviewSourceRefresh } from '../hooks/useReviewSourceRefresh';
 import type { ActivePage } from './PageNavTabs';
 
 // Floating bar on the chart page while a chart review is active (stores/chartReviewStore.ts).
@@ -24,6 +25,8 @@ export function ChartReviewNavigator({ onNavigate }: Props) {
   const { active, items, pos, returnPage, verdicts, go, next, prev, mark, stop } = useChartReviewStore();
   const item = active ? items[pos] : undefined;
   const [posText, setPosText] = useState<string | null>(null);
+  // Rebuilds a review that carries a ReviewSource when its settings change (e.g. Double Sharp Base).
+  useReviewSourceRefresh();
 
   // Centre + highlight the current candle. Guard against the series having changed under the
   // review (timeframe switch / reload) — the stored index would point at a different candle.

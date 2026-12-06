@@ -1,9 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Crosshair, Play } from 'lucide-react';
 import type { Candle } from '../../types';
-import type { ReviewOverlay } from '../../stores/chartReviewStore';
+import type { ReviewOverlay, ReviewSource } from '../../stores/chartReviewStore';
 import { formatTimestamp } from '../../utils/formatters';
 import { findDoublePatterns, summarizeDoubles, type DoublePattern, type DoubleSummary } from '../../utils/candleStats/doublePatterns';
+import {
+  doubleGroups, doubleLabel, doubleListOrder, doubleOverlay, doubleReviewSource, doubleSettingsKey,
+  filterDoubles, groupOfIn, type DoubleKindF as KindF, type DoubleSharpF as SharpF,
+} from '../../utils/candleStats/doubleReview';
 
 // Candle Statistics → "Double tops & bottoms". Patterns from utils/candleStats/doublePatterns
 // (the Climax exits' findDoubleTop + Session Settings → Double Top Gap / Max Gap / Tol /
@@ -12,8 +16,6 @@ import { findDoublePatterns, summarizeDoubles, type DoublePattern, type DoubleSu
 const MIN_N = 30;
 const TH = 'p-2 text-left text-[10px] font-bold text-slate-400 uppercase whitespace-nowrap';
 const LIST_MAX = 300;
-type KindF = 'all' | 'top' | 'bottom';
-type SharpF = 'all' | 'sharp' | 'not';
 
 const fin = (v: number) => Number.isFinite(v);
 const pc = (k: number, n: number) => (n > 0 ? `${((100 * k) / n).toFixed(0)}%` : '—');
@@ -27,7 +29,8 @@ interface Props {
   /** Year of each bar and the page's Years filter. */
   yearOf: (i: number) => number;
   yearPass: (i: number) => boolean;
-  onReview: (list: number[], startAt: number, labelOf: (i: number) => string, overlayOf?: (i: number) => ReviewOverlay | undefined) => void;
+  onReview: (list: number[], startAt: number, labelOf: (i: number) => string, overlayOf?: (i: number) => ReviewOverlay | undefined,
+    rebuild?: { source: ReviewSource; sourceKey: string }) => void;
 }
 
 export function DoublePatternsSection({ candles, config, end, yearOf, yearPass, onReview }: Props) {
@@ -42,13 +45,8 @@ export function DoublePatternsSection({ candles, config, end, yearOf, yearPass, 
 
   // Sibling groups: every pattern (all years, ignoring the toggle) sharing a kind + first top,
   // ordered by second top. #k in the UI = position in this group.
-  const groups = useMemo(() => {
-    const g = new Map<string, DoublePattern[]>();
-    for (const p of patterns) { const k = `${p.kind}:${p.top1}`; let a = g.get(k); if (!a) g.set(k, a = []); a.push(p); }
-    for (const a of g.values()) a.sort((x, y) => x.top2 - y.top2);
-    return g;
-  }, [patterns]);
-  const groupOf = (p: DoublePattern) => groups.get(`${p.kind}:${p.top1}`) ?? [p];
+  const groups = useMemo(() => doubleGroups(patterns), [patterns]);
+  const groupOf = (p: DoublePattern) => groupOfIn(groups, p);
 
   // Other same-kind patterns overlapping [top 1, top 2] in time (siblings included).
   const overlaps = useMemo(() => {
@@ -67,12 +65,11 @@ export function DoublePatternsSection({ candles, config, end, yearOf, yearPass, 
     return out;
   }, [patterns]);
 
-  const pool = useMemo(() => (onePerFirst ? [...groups.values()].map(g => g[0]) : patterns), [onePerFirst, groups, patterns]);
-  // Before the Sharp base filter — the Sharp vs Not sharp rows compare both halves of this.
-  const inYearsAll = useMemo(() => pool.filter(p => yearPass(p.top2)), [pool, yearPass]);
-  const inYears = useMemo(() => (sharpF === 'all' ? inYearsAll
-    : inYearsAll.filter(p => p.sharp === (sharpF === 'sharp'))), [inYearsAll, sharpF]);
-  const shown = useMemo(() => (kind === 'all' ? inYears : inYears.filter(p => p.kind === kind)), [inYears, kind]);
+  // inYearsAll is before the Sharp base filter — the Sharp vs Not sharp rows compare both halves.
+  // Same pipeline as a rebuilt chart review (utils/candleStats/doubleReview.ts).
+  const { inYearsAll, inYears, shown } = useMemo(
+    () => filterDoubles(patterns, groups, { kind, sharpF, onePerFirst, yearPass }),
+    [patterns, groups, kind, sharpF, onePerFirst, yearPass]);
 
   const kindRows = useMemo(() => {
     const ofKind = kind === 'all' ? inYearsAll : inYearsAll.filter(p => p.kind === kind);
@@ -92,45 +89,21 @@ export function DoublePatternsSection({ candles, config, end, yearOf, yearPass, 
     return [...g.entries()].sort((a, b) => a[0] - b[0]).map(([y, ps]) => [String(y), summarizeDoubles(ps)] as [string, DoubleSummary]);
   }, [shown, yearOf]);
 
-  const list = useMemo(() => [...shown].sort((a, b) => b.top2 - a.top2), [shown]);
+  const list = useMemo(() => doubleListOrder(shown), [shown]);
   const byTop2 = useMemo(() => new Map(list.map(p => [p.top2, p])), [list]);
   const labelOf = (i: number) => {
     const p = byTop2.get(i);
-    if (!p) return 'Double top / bottom';
-    const g = groupOf(p);
-    const tag = p.kind === 'top' ? 'T' : 'B';
-    const shared = g.length > 1 ? ` · ${tag}1 shared by ${g.length} patterns (this is #${g.indexOf(p) + 1})` : '';
-    const sharp = p.sharp === null ? '' : ` · ${tag}1 ${p.sharp ? 'sharp' : 'not sharp'} (L ${p.leftCloses} / R ${p.rightCloses} closes within ${f(p.bandPct ?? NaN)}%, mid ${f(p.midPct ?? NaN, 0)}%, neck ${f(p.heightBands ?? NaN, 1)}× band)`;
-    return `Double ${p.kind} · ${p.stage}${p.result ? ` → ${p.result}` : ''} · height ${f(p.heightPct)}%${sharp}${shared}`;
+    return p ? doubleLabel(p, groupOf(p)) : 'Double top / bottom';
   };
-  // Chart drawings per pattern: T1 / T2 (B1 / B2) marks and the neckline from top 1 to the bar
-  // that confirmed / broke the pattern (to top 2 while still pending). Sibling patterns on the
-  // same first top are drawn faint: their second top (#k) and their neckline.
+  // Chart drawings per pattern (utils/candleStats/doubleReview.ts → doubleOverlay).
   const overlayOf = (i: number): ReviewOverlay | undefined => {
     const p = byTop2.get(i);
-    if (!p) return undefined;
-    const ts = (k: number) => candles[Math.max(0, Math.min(candles.length - 1, k))].timestamp;
-    const top = p.kind === 'top';
-    const color = top ? '#be123c' : '#047857';
-    const tag = top ? 'T' : 'B';
-    const g = groupOf(p);
-    const k = g.indexOf(p) + 1;
-    const neckEnd = (q: DoublePattern) => ts(q.stageBar >= 0 ? q.stageBar : q.top2);
-    const sibs = g.filter(q => q !== p);
-    return {
-      marks: [
-        { time: ts(p.top1), price: p.price1, label: g.length > 1 ? `${tag}1 ×${g.length}` : `${tag}1`, above: top, color },
-        { time: ts(p.top2), price: p.price2, label: g.length > 1 ? `${tag}2 #${k}` : `${tag}2`, above: top, color },
-        ...sibs.map(q => ({ time: ts(q.top2), price: q.price2, label: `#${g.indexOf(q) + 1}`, above: top, color, faint: true })),
-      ],
-      line: {
-        from: ts(p.top1), to: neckEnd(p), price: p.neck, color: '#475569',
-        label: `neck${p.stage === 'confirmed' ? ' · confirmed' : p.stage === 'broken' ? ' · broken' : ''}`,
-      },
-      lines: sibs.map(q => ({ from: ts(q.top1), to: neckEnd(q), price: q.neck, color: '#64748b', faint: true, label: `#${g.indexOf(q) + 1} ${q.stage}` })),
-    };
+    return p ? doubleOverlay(p, groupOf(p), candles) : undefined;
   };
-  const review = (startAt: number) => onReview(list.map(p => p.top2), startAt, labelOf, overlayOf);
+  // The source lets an open review follow Session Settings → Double Sharp Base changes made on
+  // another page (hooks/useReviewSourceRefresh.ts), keeping these filters.
+  const review = (startAt: number) => onReview(list.map(p => p.top2), startAt, labelOf, overlayOf,
+    { source: doubleReviewSource(candles, end, { kind, sharpF, onePerFirst, yearPass }), sourceKey: doubleSettingsKey(config) });
   const time = (i: number) => (i >= 0 && candles[i] ? formatTimestamp(candles[i].timestamp) : '—');
 
   return (
