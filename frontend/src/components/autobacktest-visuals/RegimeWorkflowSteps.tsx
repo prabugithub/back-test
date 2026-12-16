@@ -59,8 +59,8 @@ export const QUALITY_FILTER_GUIDE: { filter: string; trend: string; range: strin
   { filter: 'Consecutive Breaks', trend: '≥4 (strong impulse leg)', range: 'None', reversal: 'None' },
   { filter: 'EMA21 Slope', trend: '≥0 (Favor Trade)', range: '≤0.1 (Flat) or None', reversal: 'None — slope hasn’t turned yet' },
   { filter: 'EMA50 Slope', trend: '≥0 (Favor Trade)', range: '≤0.1 (Flat) or None', reversal: 'None' },
-  { filter: 'EMA20 Gap-Bar', trend: '≥0.4 (continuation) or ≤0.3 (pullback entries)', range: '≤0.3 (still touching)', reversal: '≤0.3 (still touching)' },
-  { filter: 'EMA20 Bias', trend: '≥0.6 (Sustained)', range: 'None', reversal: '≥0.5 (early confirm)' },
+  { filter: 'EMA21 Gap-Bar', trend: '≥0.4 (continuation) or ≤0.3 (pullback entries)', range: '≤0.3 (still touching)', reversal: '≤0.3 (still touching)' },
+  { filter: 'EMA21 Bias', trend: '≥0.6 (Sustained)', range: 'None', reversal: '≥0.5 (early confirm)' },
 ];
 
 export interface RegimeStepProps {
@@ -538,7 +538,7 @@ export function ConfirmationStep({ rules, up, latestBar, onHoverFilterKey, showG
       <div className="flex items-center justify-between">
         <p
           className="text-[10px] text-gray-400 uppercase tracking-wide font-medium cursor-help"
-          title="Reject a signal outright unless its market-structure condition holds — not just recorded on the trade, but checked before entry. Directional filters (Break Count, EMA Slope, EMA20 Bias) automatically flip to match whichever side (long/short) is being evaluated, so one setting covers both directions."
+          title="Reject a signal outright unless its market-structure condition holds — not just recorded on the trade, but checked before entry. Directional filters (Break Count, EMA Slope, EMA21 Bias) automatically flip to match whichever side (long/short) is being evaluated, so one setting covers both directions."
         >
           Quality Setup Filters
         </p>
@@ -749,8 +749,8 @@ export function ConfirmationStep({ rules, up, latestBar, onHoverFilterKey, showG
         />
 
         <ThresholdFilterControl
-          label="EMA20 Gap-Bar"
-          tooltip="Fraction of bars over the 'EMA20 Interaction' lookback whose entire range never touches the EMA20 ('gap bars' — a Brooks strong-trend signal). Strong Trend requires at least X of bars to be gap bars. Pullback/Touch requires at most X — price is still interacting with the average, better suited to pullback/mean-reversion entries."
+          label="EMA21 Gap-Bar"
+          tooltip="Fraction of bars over the 'EMA Interaction' lookback whose entire range never touches the EMA21 ('gap bars' — a Brooks strong-trend signal). Strong Trend requires at least X of bars to be gap bars. Pullback/Touch requires at most X — price is still interacting with the average, better suited to pullback/mean-reversion entries."
           mode={rules.ema20GapBarFilter ?? 'none'}
           offValue="none"
           modeOptions={[
@@ -770,8 +770,8 @@ export function ConfirmationStep({ rules, up, latestBar, onHoverFilterKey, showG
         />
 
         <ThresholdFilterControl
-          label="EMA20 Bias"
-          tooltip="Fraction of closes above the EMA20 over the same 'EMA20 Interaction' lookback ('always-in' bias), automatically flipped for shorts so this always means 'is price staying on my trade's side of the average.' Sustained Bias requires at least X (bias holding steady). Weak Bias requires at most X (choppier back-and-forth around the average)."
+          label="EMA21 Bias"
+          tooltip="Fraction of closes above the EMA21 over the same 'EMA Interaction' lookback ('always-in' bias), automatically flipped for shorts so this always means 'is price staying on my trade's side of the average.' Sustained Bias requires at least X (bias holding steady). Weak Bias requires at most X (choppier back-and-forth around the average)."
           mode={rules.ema20BiasFilter ?? 'none'}
           offValue="none"
           modeOptions={[

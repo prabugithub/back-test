@@ -189,13 +189,13 @@ export interface RegimeRules {
   ema50SlopeFilter?: 'none' | 'min' | 'max';
   ema50SlopeThreshold?: number;
 
-  // EMA20 gap-bar ratio filter — [0,1] fraction of bars whose range doesn't touch EMA20
+  // EMA21 gap-bar ratio filter — [0,1] fraction of bars whose range doesn't touch EMA21
   // over emaInteractionLookback bars, not direction-aligned. 'min': require strong/persistent trend.
   // 'max': require pullback/touch conditions.
   ema20GapBarFilter?: 'none' | 'min' | 'max';
   ema20GapBarThreshold?: number;
 
-  // EMA20 close-above-ratio ("always-in" bias) filter — direction-aligned (closeAboveRatio for longs,
+  // EMA21 close-above-ratio ("always-in" bias) filter — direction-aligned (closeAboveRatio for longs,
   // 1 - closeAboveRatio for shorts) over emaInteractionLookback bars. 'min': require sustained bias
   // in trade's favor.
   ema20BiasFilter?: 'none' | 'min' | 'max';
@@ -420,8 +420,8 @@ export interface AutoBacktestConfig {
   ema21SlopeLookback: number; // bars looked back for EMA21 slope (default 10)
   ema50SlopeLookback: number; // bars looked back for EMA50 slope (default 20)
 
-  // EMA20 interaction (Brooks gap-bar / always-in) instrumentation — recorded on trade entries
-  emaInteractionLookback: number; // bars looked back for EMA20 gap-bar/always-in interaction stats (default 20)
+  // EMA21 interaction (Brooks gap-bar / always-in) instrumentation — recorded on trade entries
+  emaInteractionLookback: number; // bars looked back for EMA21 gap-bar/always-in interaction stats (default 20)
 
   // Minimum bars between two consecutive pivots of the SAME type. A qualifying signal
   // closer than this to the last EMITTED same-type pivot is dropped (keep-first), which
@@ -1000,14 +1000,14 @@ export function computeEntryMetrics(
   // window skewed by one freak bar is visible as a gap between the two.
   const { brrAvg, rangeAvg, bodyAvg } = averageBarQuality(barQualitySamples);
   const { brrAvgIQR, rangeAvgIQR, bodyAvgIQR } = averageBarQualityIQR(barQualitySamples);
-  const legInteraction = calculateEMAInteraction(candles, end, 20,
+  const legInteraction = calculateEMAInteraction(candles, end, 21,
     windowBars ?? (config.emaInteractionLookback ?? 20));
   // Close-above bias is "always-in" context at the entry bar, not a leg-strength
   // metric — so it windows at currentIndex (with its configured lookback) even
   // when the leg window is active.
   const entryInteraction = end === currentIndex && windowBars === undefined
     ? legInteraction
-    : calculateEMAInteraction(candles, currentIndex, 20, config.emaInteractionLookback ?? 20);
+    : calculateEMAInteraction(candles, currentIndex, 21, config.emaInteractionLookback ?? 20);
   const gapBarRatio = legInteraction.gapBarRatio;
   const closeAboveRatio = entryInteraction.closeAboveRatio;
   const ema20InteractionWindow = entryInteraction.barsCompared;

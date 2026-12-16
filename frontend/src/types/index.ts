@@ -132,8 +132,8 @@ export interface Trade {
   bodyAvgIQRAtEntry?: number;   // IQR-trimmed mean bar body (points) — robust variant of bodyAvgAtEntry
   ema21SlopeAtEntry?: number; // EMA21 points-per-bar slope over the configured lookback ending at entry
   ema50SlopeAtEntry?: number; // EMA50 points-per-bar slope over the configured lookback ending at entry
-  ema20GapBarRatioAtEntry?: number;      // fraction of bars in window not touching EMA20 (Brooks gap bar — strong trend)
-  ema20CloseAboveRatioAtEntry?: number;  // fraction of closes above EMA20 in window (always-in bias; below = 1 - this)
+  ema20GapBarRatioAtEntry?: number;      // fraction of bars in window not touching EMA21 (Brooks gap bar — strong trend)
+  ema20CloseAboveRatioAtEntry?: number;  // fraction of closes above EMA21 in window (always-in bias; below = 1 - this)
   ema20InteractionWindowAtEntry?: number; // actual window size used for the two ratios above
   pivotHighSeqAtEntry?: string;    // last up-to-4 bearish trend labels (HH/LH), oldest→newest, joined with '-'
   pivotLowSeqAtEntry?: string;     // last up-to-4 bullish trend labels (HL/LL), oldest→newest, joined with '-'

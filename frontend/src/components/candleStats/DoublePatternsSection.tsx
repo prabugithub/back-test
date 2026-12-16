@@ -128,7 +128,7 @@ export function DoublePatternsSection({ candles, config, end, yearOf, yearPass, 
               className={`px-2.5 py-1 rounded border ${sharpF === k ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}>{l}</button>
           ))}
         </div>
-        <span className="text-slate-400" title="Session Settings → Double Sharp Base → Stats Min Gap / Max Gap / Tol / Reversal. This section only: the Double Top Gap / Max Gap / Tol / Reversal settings (Instrumentation Lookbacks) are for trading and are not used here.">
+        <span className="text-slate-400" title="Session Settings → Double Sharp Base → Stats Min Gap / Max Gap / Tol / Reversal. This section only: the Double Top Gap / Max Gap / Tol / Reversal settings (Climax Exits card) are for trading and are not used here.">
           Session Settings: gap {settings.minGap}–{settings.maxGap} bars · tol {settings.tolFrac} × height · strong reversal {settings.reversalFrac} × depth
         </span>
       </div>
