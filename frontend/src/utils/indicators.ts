@@ -1,4 +1,5 @@
 import type { Candle } from '../types';
+import { isDirBar, rejectionPivotPrice, type PivotQualityOptions } from './pivotQuality';
 
 /**
  * Calculate Simple Moving Average (SMA)
@@ -158,10 +159,33 @@ export const PIVOT_SWING_BREAK_BARS_MIN = 0;
 export const PIVOT_SWING_BREAK_BARS_MAX = 50;
 
 /** Everything that changes the pivot list. A bare number is the legacy minGapBars-only
- *  form (swing-break rule off), so callers that never pass options keep old behaviour. */
-export interface PivotOptions {
+ *  form (swing-break rule off), so callers that never pass options keep old behaviour.
+ *  The quality fields (pivotQuality.ts R1, R3) are all off by default = legacy pivots. */
+export interface PivotOptions extends PivotQualityOptions {
   minGapBars: number;
   swingBreakBars: number;
+}
+
+/** Pivot quality defaults/bounds (AutoBacktestConfig.pivotMinCloseLocPct … pivotRejectionBreak). */
+export const DEFAULT_PIVOT_RANGE_AVG_BARS = 20;
+const QUALITY_OFF: PivotQualityOptions = Object.freeze({
+  minCloseLocPct: 0, minRangePct: 0, rangeAvgBars: DEFAULT_PIVOT_RANGE_AVG_BARS, rejectionBreak: false,
+});
+
+/** Every config field that changes the pivot list — used for Picks and worker key lists. */
+export const PIVOT_CONFIG_KEYS = [
+  'minPivotGapBars', 'pivotSwingBreakBars', 'pivotMinCloseLocPct',
+  'pivotMinRangePct', 'pivotRangeAvgBars', 'pivotRejectionBreak',
+] as const;
+export type PivotConfigKey = typeof PIVOT_CONFIG_KEYS[number];
+
+export interface PivotConfigRaw {
+  minPivotGapBars?: number;
+  pivotSwingBreakBars?: number;
+  pivotMinCloseLocPct?: number;
+  pivotMinRangePct?: number;
+  pivotRangeAvgBars?: number;
+  pivotRejectionBreak?: boolean;
 }
 
 // Interned so the same (gap, swing) pair is always the same object — Zustand selectors that
@@ -173,28 +197,35 @@ const clampInt = (raw: number | undefined, def: number, min: number, max: number
 
 /** Clamp the two raw config values and return the interned PivotOptions. The single place
  *  the clamps live — the engine, marketStructure and pivotLegs all resolve through this. */
-export function pivotOptionsFrom(raw: { minPivotGapBars?: number; pivotSwingBreakBars?: number }): PivotOptions {
-  const minGapBars = clampInt(raw.minPivotGapBars, DEFAULT_MIN_PIVOT_GAP_BARS, MIN_PIVOT_GAP_BARS_MIN, MIN_PIVOT_GAP_BARS_MAX);
-  const swingBreakBars = clampInt(raw.pivotSwingBreakBars, DEFAULT_PIVOT_SWING_BREAK_BARS, PIVOT_SWING_BREAK_BARS_MIN, PIVOT_SWING_BREAK_BARS_MAX);
-  const key = `${minGapBars}:${swingBreakBars}`;
-  let o = pivotOptionsIntern.get(key);
-  if (!o) {
-    o = Object.freeze({ minGapBars, swingBreakBars });
-    pivotOptionsIntern.set(key, o);
+export function pivotOptionsFrom(raw: PivotConfigRaw): PivotOptions {
+  const o: PivotOptions = {
+    minGapBars: clampInt(raw.minPivotGapBars, DEFAULT_MIN_PIVOT_GAP_BARS, MIN_PIVOT_GAP_BARS_MIN, MIN_PIVOT_GAP_BARS_MAX),
+    swingBreakBars: clampInt(raw.pivotSwingBreakBars, DEFAULT_PIVOT_SWING_BREAK_BARS, PIVOT_SWING_BREAK_BARS_MIN, PIVOT_SWING_BREAK_BARS_MAX),
+    minCloseLocPct: clampInt(raw.pivotMinCloseLocPct, 0, 0, 90),
+    minRangePct: clampInt(raw.pivotMinRangePct, 0, 0, 100),
+    rangeAvgBars: clampInt(raw.pivotRangeAvgBars, DEFAULT_PIVOT_RANGE_AVG_BARS, 5, 100),
+    rejectionBreak: raw.pivotRejectionBreak === true,
+  };
+  const key = pivotOptionsKey(o);
+  let hit = pivotOptionsIntern.get(key);
+  if (!hit) {
+    hit = Object.freeze(o);
+    pivotOptionsIntern.set(key, hit);
   }
-  return o;
+  return hit;
 }
 
 /** Cache-key string for a pivot setting — use in memo keys instead of the bare gap. */
 export function pivotOptionsKey(opts: number | PivotOptions): string {
   const o = normalizePivotOptions(opts);
-  return `${o.minGapBars}:${o.swingBreakBars}`;
+  return `${o.minGapBars}:${o.swingBreakBars}:${o.minCloseLocPct}:${o.minRangePct}:` +
+    `${o.rangeAvgBars}:${o.rejectionBreak ? 1 : 0}`;
 }
 
 export function normalizePivotOptions(opts: number | PivotOptions | undefined): PivotOptions {
-  if (opts === undefined) return { minGapBars: DEFAULT_MIN_PIVOT_GAP_BARS, swingBreakBars: DEFAULT_PIVOT_SWING_BREAK_BARS };
-  if (typeof opts === 'number') return { minGapBars: opts, swingBreakBars: DEFAULT_PIVOT_SWING_BREAK_BARS };
-  return opts;
+  if (opts === undefined) return { ...QUALITY_OFF, minGapBars: DEFAULT_MIN_PIVOT_GAP_BARS, swingBreakBars: DEFAULT_PIVOT_SWING_BREAK_BARS };
+  if (typeof opts === 'number') return { ...QUALITY_OFF, minGapBars: opts, swingBreakBars: DEFAULT_PIVOT_SWING_BREAK_BARS };
+  return { ...QUALITY_OFF, ...opts };
 }
 
 /**
@@ -218,7 +249,11 @@ export function calculatePivotPoints(
   candles: Candle[],
   opts: number | PivotOptions = DEFAULT_MIN_PIVOT_GAP_BARS,
 ): PivotPoint[] {
-  const { minGapBars, swingBreakBars } = normalizePivotOptions(opts);
+  const q = normalizePivotOptions(opts);
+  const { minGapBars, swingBreakBars } = q;
+  // Directional bar tests — exactly the legacy close-vs-open sign with R1 off (pivotQuality.ts).
+  const bull = (k: number) => isDirBar(candles, k, 'bull', q);
+  const bear = (k: number) => isDirBar(candles, k, 'bear', q);
   const result: PivotPoint[] = [];
   let lastBullPrice = 0;
   let lastBearPrice = 0;
@@ -260,16 +295,16 @@ export function calculatePivotPoints(
     // Condition 1: Current breaks previous high (simple pattern)
     const condition1_bull =
       current.close > prev.high &&
-      current.close > current.open;
+      bull(i);
 
     // low condition check
     const low_condition_bull = prev.low < prev2.low || prev2.low < prev3.low || current.low < prev.low;
     // Condition 1 OR: Three-candle bullish reversal pattern
     const condition1_bull_or =
-      current.close > current.open &&           // Current is bullish
-      prev.close > prev.open &&                 // Previous is bullish
+      bull(i) &&                                // Current is bullish
+      bull(i - 1) &&                            // Previous is bullish
       prev.close < current.close &&             // Current closes higher than previous
-      prev2.close < prev2.open &&               // Two back is bearish
+      bear(i - 2) &&                            // Two back is bearish
       low_condition_bull &&                // Two back closes below three back's low
       !isPreviousBullPivot;
 
@@ -278,8 +313,8 @@ export function calculatePivotPoints(
     // branch from firing on the FIRST green bar after a red one (bear → bear → bull-break):
     // that bar is only the start of the turn, and the real pivot is the next green bar.
     const condition3_bull =
-      prev2.close < prev2.open &&
-      prev.close > prev.open &&
+      bear(i - 2) &&
+      bull(i - 1) &&
       low_condition_bull;
 
     // Swing-break bull (opt-in, swingBreakBars ≥ 1): bear, bear, then ONE bull bar CLOSING
@@ -287,7 +322,7 @@ export function calculatePivotPoints(
     // before the pattern — the swing gate stops mid-leg / range doji patterns qualifying.
     let swingBreakBull = false;
     if (swingBreakBars > 0 && i >= swingBreakBars + 2 && lastBullBarIndex !== i - 1 &&
-        prev2.close < prev2.open && prev.close < prev.open && current.close > current.open &&
+        bear(i - 2) && bear(i - 1) && bull(i) &&
         current.close > Math.max(prev.high, prev2.high)) {
       const patLow = Math.min(prev2.low, prev.low, current.low);
       let priorLow = Infinity;
@@ -296,26 +331,31 @@ export function calculatePivotPoints(
     }
 
     // Combined bullish signal
-    const bullishPivot = ((condition1_bull_or || condition1_bull) && condition3_bull) || swingBreakBull;
+    const bullishPattern = ((condition1_bull_or || condition1_bull) && condition3_bull) || swingBreakBull;
+    // R3: a missed low — a drop since the last bearish pivot, rejected by a strong bull bar.
+    const rejBullPrice = bullishPattern ? null
+      : rejectionPivotPrice(candles, i, 'bullish', lastBearBarIndex, lastBullBarIndex, q);
+    const bullishPivot = bullishPattern || rejBullPrice !== null;
 
     if (bullishPivot && i - lastBullBarIndex >= minGapBars) {
+      const pivotLow = rejBullPrice ?? current.low;
       // Logic for Long SL Distance: abs(min(low[0-4]) - close[0]) + 2
-      const minLow = Math.min(current.low, prev.low, prev2.low);
+      const minLow = Math.min(current.low, prev.low, prev2.low, pivotLow);
       const slDistance = Math.ceil(Math.abs(current.close - minLow) + 2);
 
       let label: 'HL' | 'LL' | undefined = undefined;
       if (lastBullPrice > 0) {
-        label = current.low > lastBullPrice ? 'HL' : 'LL';
+        label = pivotLow > lastBullPrice ? 'HL' : 'LL';
       }
       // Both baselines advance on emit only, so a suppressed bar never becomes the
       // reference for the next label or for the gap window.
-      lastBullPrice = current.low;
+      lastBullPrice = pivotLow;
       lastBullBarIndex = i;
 
       result.push({
         time: current.timestamp,
         type: 'bullish',
-        price: current.low,
+        price: pivotLow,
         slDistance: slDistance,
         trendLabel: label,
         barIndex: i,
@@ -333,16 +373,16 @@ export function calculatePivotPoints(
     // Condition 1: Current breaks previous low (simple pattern)
     const condition1_bear =
       current.close < prev.low &&
-      current.close < current.open;
+      bear(i);
 
     // high condition check
     const high_condition_bear = prev.high > prev2.high || prev2.high > prev3.high || current.high > prev.high;
     // Condition 1 OR: Three-candle bearish reversal pattern
     const condition1_bear_or =
-      current.close < current.open &&           // Current is bearish
-      prev.close < prev.open &&                 // Previous is bearish
+      bear(i) &&                                // Current is bearish
+      bear(i - 1) &&                            // Previous is bearish
       prev.close > current.close &&             // Current closes lower than previous
-      prev2.close > prev2.open &&               // Two back is bullish
+      bull(i - 2) &&                            // Two back is bullish
       high_condition_bear &&               // Two back closes above three back's high
       !isPreviousBearPivot;
 
@@ -351,15 +391,15 @@ export function calculatePivotPoints(
     // branch from firing on the FIRST red bar after a green one (bull → bull → bear-break),
     // e.g. NIFTY 15m 21-Dec-2018 09:30 after a bullish 09:15 — the real pivot is 09:45.
     const condition3_bear =
-      prev2.close > prev2.open &&
-      prev.close < prev.open &&
+      bull(i - 2) &&
+      bear(i - 1) &&
       high_condition_bear;
 
     // Swing-break bear (opt-in) — mirror of the bull branch above: bull, bull, then ONE bear
     // bar CLOSING below both bull lows, at an N-bar swing high.
     let swingBreakBear = false;
     if (swingBreakBars > 0 && i >= swingBreakBars + 2 && lastBearBarIndex !== i - 1 &&
-        prev2.close > prev2.open && prev.close > prev.open && current.close < current.open &&
+        bull(i - 2) && bull(i - 1) && bear(i) &&
         current.close < Math.min(prev.low, prev2.low)) {
       const patHigh = Math.max(prev2.high, prev.high, current.high);
       let priorHigh = -Infinity;
@@ -368,24 +408,29 @@ export function calculatePivotPoints(
     }
 
     // Combined bearish signal
-    const bearishPivot = condition1_bear_or || (condition1_bear && condition3_bear) || swingBreakBear;
+    const bearishPattern = condition1_bear_or || (condition1_bear && condition3_bear) || swingBreakBear;
+    // R3: a missed high — a rally since the last bullish pivot, rejected by a strong bear bar.
+    const rejBearPrice = bearishPattern ? null
+      : rejectionPivotPrice(candles, i, 'bearish', lastBullBarIndex, lastBearBarIndex, q);
+    const bearishPivot = bearishPattern || rejBearPrice !== null;
 
     if (bearishPivot && i - lastBearBarIndex >= minGapBars) {
+      const pivotHigh = rejBearPrice ?? current.high;
       // Logic for Short SL Distance: abs(max(high[0-4]) - close[0]) + 2
-      const maxHigh = Math.max(current.high, prev.high, prev2.high);
+      const maxHigh = Math.max(current.high, prev.high, prev2.high, pivotHigh);
       const slDistance = Math.ceil(Math.abs(current.close - maxHigh) + 2);
 
       let label: 'HH' | 'LH' | undefined = undefined;
       if (lastBearPrice > 0) {
-        label = current.high > lastBearPrice ? 'HH' : 'LH';
+        label = pivotHigh > lastBearPrice ? 'HH' : 'LH';
       }
-      lastBearPrice = current.high;
+      lastBearPrice = pivotHigh;
       lastBearBarIndex = i;
 
       result.push({
         time: current.timestamp,
         type: 'bearish',
-        price: current.high,
+        price: pivotHigh,
         slDistance: slDistance,
         trendLabel: label,
         barIndex: i,

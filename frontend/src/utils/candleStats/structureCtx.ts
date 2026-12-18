@@ -7,7 +7,7 @@
 // key), so a prewarm on data load (App.tsx) is reused when the Candles tab opens.
 
 import type { Candle } from '../../types';
-import { pivotOptionsFrom } from '../indicators';
+import { pivotOptionsFrom, PIVOT_CONFIG_KEYS } from '../indicators';
 import { getStructureTimeline, resolveStructureParams, type StructureConfig } from '../marketStructure';
 import { paramsKey } from '../marketStructure/params';
 import { CTX_DOWN, CTX_NONE, CTX_RANGE, CTX_UP } from './stats';
@@ -49,7 +49,7 @@ function structureFields(config: Cfg): Cfg {
   for (const k of [
     'structureMaxPivots', 'structureMinSwings', 'structureBreakFrac', 'structureStairsMaxDepth', 'structureStairsMaxTime',
     'structureAmpRatio', 'structureTightFrac', 'structureWedgeConvergence', 'structureEscapeFrac',
-    'minPivotGapBars', 'pivotSwingBreakBars',
+    ...PIVOT_CONFIG_KEYS,
   ] as const) if (config[k] !== undefined) out[k] = config[k];
   return out as Cfg;
 }

@@ -2,7 +2,7 @@ import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useSta
 import { ArrowUpDown, CandlestickChart, Crosshair, Play, RotateCcw } from 'lucide-react';
 import { useSessionStore } from '../stores/sessionStore';
 import { useNotificationStore } from '../stores/notificationStore';
-import { tallyVerdicts, useChartReviewStore, type ReviewItem, type ReviewOverlay } from '../stores/chartReviewStore';
+import { tallyVerdicts, useChartReviewStore, type ReviewItem, type ReviewOverlay, type ReviewSource } from '../stores/chartReviewStore';
 import { formatTimestamp } from '../utils/formatters';
 import { getStructureCtx } from '../utils/candleStats/structureCtx';
 import { DEFAULT_CLIMAX_EXIT } from '../strategies/exits/climax';
@@ -14,7 +14,9 @@ import {
   type CandleMetrics, type Dist, type Outcome, type OutcomeArrays, type OutcomeSummary, type PatternKey,
 } from '../utils/candleStats';
 import { PageNavTabs, type ActivePage } from './PageNavTabs';
+import { SessionSettingsButton } from './SessionSettingsButton';
 import { YearDistribution } from './candleStats/YearDistribution';
+import { YearBucketMatrix } from './candleStats/YearBucketMatrix';
 import { DoublePatternsSection } from './candleStats/DoublePatternsSection';
 
 // Candle-level statistics (utils/candleStats): size distributions in points / % of price /
@@ -276,7 +278,9 @@ function CandleStatsPageInner({ onNavigate, active }: Props) {
   // Chart review (stores/chartReviewStore + ChartReviewNavigator): step through `list` on the
   // chart from `startAt`. Candles after the replay bar are handled ONCE up front — one confirm to
   // advance replay to the last of them, instead of a confirm per jump.
-  const startReview = (list: number[], startAt: number, labelOf: (i: number) => string, overlayOf?: (i: number) => ReviewOverlay | undefined) => {
+  // `rebuild` (optional): lets the open review follow its settings (hooks/useReviewSourceRefresh.ts).
+  const startReview = (list: number[], startAt: number, labelOf: (i: number) => string, overlayOf?: (i: number) => ReviewOverlay | undefined,
+    rebuild?: { source: ReviewSource; sourceKey: string }) => {
     if (list.length === 0) return;
     let maxIdx = -1, ahead = 0;
     for (const i of list) { if (i > maxIdx) maxIdx = i; if (i > currentIndex) ahead++; }
@@ -297,7 +301,7 @@ function CandleStatsPageInner({ onNavigate, active }: Props) {
     }
     const items: ReviewItem[] = usable.map(i => ({ index: i, timestamp: candles[i].timestamp, label: labelOf(i), overlay: overlayOf?.(i) }));
     const pos = Math.max(0, usable.indexOf(startAt));
-    useChartReviewStore.getState().start(items, pos, 'candleStats', candles[0]?.timestamp ?? null);
+    useChartReviewStore.getState().start(items, pos, 'candleStats', candles[0]?.timestamp ?? null, rebuild?.source, rebuild?.sourceKey);
     onNavigate('chart');
   };
 
@@ -346,6 +350,7 @@ function CandleStatsPageInner({ onNavigate, active }: Props) {
           <button onClick={() => setSt(DEFAULTS)} className="flex items-center gap-1 text-slate-500 hover:text-slate-800" title="Reset every control to its default">
             <RotateCcw size={12} /> Reset
           </button>
+          <SessionSettingsButton />
         </div>
       </div>
 
@@ -477,6 +482,15 @@ function CandleStatsPageInner({ onNavigate, active }: Props) {
                 onPickYear={y => (st.yearFrom === y && st.yearTo === y ? patch({ yearFrom: null, yearTo: null }) : patch({ yearFrom: y, yearTo: y }))} />
             </Section>
 
+            <Section title={`${sizeName} buckets by year (${UNIT_LABEL[unit]})`}
+              hint="Same buckets as the histogram, every year side by side. Each cell = % of that year's candles, so each column sums to 100%. Ignores the Years filter. Click a cell to filter to that year and bucket.">
+              <YearBucketMatrix m={metrics} sizeArr={sizeArr} unit={unit} idx={noYearSize} binWidth={binWidth}
+                yearFrom={st.yearFrom} yearTo={st.yearTo} sizeMin={st.sizeMin} sizeMax={st.sizeMax}
+                onPick={(lo, hi, y) => (st.yearFrom === y && st.yearTo === y && st.sizeMin === lo && st.sizeMax === hi
+                  ? patch({ yearFrom: null, yearTo: null, sizeMin: null, sizeMax: null })
+                  : patch({ yearFrom: y, yearTo: y, sizeMin: lo, sizeMax: hi }))} />
+            </Section>
+
             <Section title="Bull vs Bear vs Doji" hint="median · IQR-mean · mean · [p25–p75] · p90 — every other filter applied. Outcome % read in the candle's direction (a doji takes the side it closed on).">
               <SplitTable
                 cols={[['Bull', sets.noDir.filter(i => metrics.dir[i] === DIR_BULL)], ['Bear', sets.noDir.filter(i => metrics.dir[i] === DIR_BEAR)], ['Doji', sets.noDir.filter(i => metrics.dir[i] === DIR_DOJI)]]}
@@ -515,7 +529,7 @@ function CandleStatsPageInner({ onNavigate, active }: Props) {
             </Section>
 
             <Section title="Double tops & bottoms"
-              hint="The Climax exits' double top / bottom (Session Settings → Double Top Gap · Max Gap · Tol · Reversal) over the whole history, by the year of the second top. Years filter and 'Stop at replay bar' apply; candle filters do not. Stop = beyond the higher top, target = neckline − height.">
+              hint="The Climax exits' double top / bottom detector with this section's own settings (Session Settings → Double Sharp Base → Stats Min Gap · Max Gap · Tol · Reversal; the trading Double Top settings are not used) over the whole history, by the year of the second top. Years filter and 'Stop at replay bar' apply; candle filters do not. Stop = beyond the higher top, target = neckline − height.">
               <DoublePatternsSection candles={candles} config={config as unknown as Record<string, unknown>} end={end}
                 yearOf={yearOf} yearPass={pass.year} onReview={startReview} />
             </Section>

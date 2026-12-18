@@ -48,7 +48,7 @@ const BAR_BREAK: Check = { mode: 'off', threshold: 4 };
 /** Direction-aligned EMA21 slope — flipped for shorts, so 'min' always means "still
  *  sloping the trade's way". */
 const EMA21_SLOPE: Check = { mode: 'min', threshold: 0 };
-/** Fraction of leg bars not touching the EMA20 (Brooks gap bars — strong trend). */
+/** Fraction of leg bars not touching the EMA21 (Brooks gap bars — strong trend). */
 const GAP_BAR: Check = { mode: 'off', threshold: 0.3 };
 
 /** The old engine's `passesMinMax`: an unmeasurable metric passes, matching how every flat

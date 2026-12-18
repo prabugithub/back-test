@@ -12,6 +12,7 @@ import {
   MIN_PIVOT_GAP_BARS_MAX,
   pivotOptionsFrom,
   type PivotOptions,
+  type PivotConfigKey,
   type PivotPoint,
 } from './indicators';
 import {
@@ -188,13 +189,13 @@ export interface RegimeRules {
   ema50SlopeFilter?: 'none' | 'min' | 'max';
   ema50SlopeThreshold?: number;
 
-  // EMA20 gap-bar ratio filter — [0,1] fraction of bars whose range doesn't touch EMA20
+  // EMA21 gap-bar ratio filter — [0,1] fraction of bars whose range doesn't touch EMA21
   // over emaInteractionLookback bars, not direction-aligned. 'min': require strong/persistent trend.
   // 'max': require pullback/touch conditions.
   ema20GapBarFilter?: 'none' | 'min' | 'max';
   ema20GapBarThreshold?: number;
 
-  // EMA20 close-above-ratio ("always-in" bias) filter — direction-aligned (closeAboveRatio for longs,
+  // EMA21 close-above-ratio ("always-in" bias) filter — direction-aligned (closeAboveRatio for longs,
   // 1 - closeAboveRatio for shorts) over emaInteractionLookback bars. 'min': require sustained bias
   // in trade's favor.
   ema20BiasFilter?: 'none' | 'min' | 'max';
@@ -419,8 +420,8 @@ export interface AutoBacktestConfig {
   ema21SlopeLookback: number; // bars looked back for EMA21 slope (default 10)
   ema50SlopeLookback: number; // bars looked back for EMA50 slope (default 20)
 
-  // EMA20 interaction (Brooks gap-bar / always-in) instrumentation — recorded on trade entries
-  emaInteractionLookback: number; // bars looked back for EMA20 gap-bar/always-in interaction stats (default 20)
+  // EMA21 interaction (Brooks gap-bar / always-in) instrumentation — recorded on trade entries
+  emaInteractionLookback: number; // bars looked back for EMA21 gap-bar/always-in interaction stats (default 20)
 
   // Minimum bars between two consecutive pivots of the SAME type. A qualifying signal
   // closer than this to the last EMITTED same-type pivot is dropped (keep-first), which
@@ -432,6 +433,13 @@ export interface AutoBacktestConfig {
   // beyond both prior lows (highs) and one of the 3 bars holds the extreme of the N bars
   // before the pattern. Clamped to [0, 50] on read; see resolvePivotOptions. 0 = off (default).
   pivotSwingBreakBars?: number;
+
+  // Pivot quality (utils/pivotQuality.ts) — all off by default = legacy pivots. Ratios of
+  // the bars' own ranges, never point thresholds. Clamped in indicators' pivotOptionsFrom.
+  pivotMinCloseLocPct?: number;  // R1: close ≥ % of range from the far end (0–90, 0 = off) — pin bars become neutral
+  pivotMinRangePct?: number;     // R1: bar range ≥ % of avg range of pivotRangeAvgBars (0–100, 0 = off)
+  pivotRangeAvgBars?: number;    // R1: window for that average (5–100, default 20)
+  pivotRejectionBreak?: boolean; // R3: emit the missed pivot when a counter-swing is broken by a strong bar
 
   // Consecutive directional-break instrumentation — longest unbroken run of prior-high
   // (or prior-low) breaks within the window (Brooks impulse micro-channel)
@@ -468,6 +476,25 @@ export interface AutoBacktestConfig {
   doubleTopMaxGap?: number;       // same hook: most bars between them — how far back the first top/bottom is searched (default 200)
   doubleTopTolFrac?: number;      // same hook: max price gap between the two tops/bottoms, as a fraction of the pattern height (default 0.2)
   doubleTopReversalFrac?: number; // same hook: retrace from the 2nd top/bottom toward the neckline that counts as strong (default 0.5)
+  // Double Sharp Base (strategies/doubleSharpBase.ts) — was the 1st bottom/top a sharp reversal?
+  // Read by Candle Statistics → Double Patterns and the Sharp Double Retest exit hook
+  // (strategies/exits/doubleSharpRetest.ts; every field except sharpBaseReversalFrac).
+  // Defaults in DEFAULT_SHARP_BASE.
+  sharpBaseAvgBars?: number;   // bars before the pivot averaged into the range % baseline (default 100)
+  sharpBaseBandMult?: number;  // near-pivot band = avg range % × this (default 3)
+  sharpBaseLeftBars?: number;  // bars before the pivot checked for near closes (default 25)
+  sharpBaseRightBars?: number; // bars after it checked, clipped at the neck bar (default 25)
+  sharpBaseMaxLeft?: number;   // sharp = at most this many near closes on the left (default 3)
+  sharpBaseMaxRight?: number;  // … and on the right (default 3)
+  sharpBaseMaxMidPct?: number;    // … and at most this % of the bars between the two bottoms/tops close near the 1st (default 30; 100 = off)
+  sharpBaseMinHeightBand?: number; // … and the neck is at least this many bands from the 1st bottom/top (default 2; 0 = off)
+  sharpBaseMinGap?: number;        // Candle Stats + Sharp Double Retest: min gap of the DB/DT, used instead of doubleTopMinGap (default 25, min 2)
+  sharpBaseMaxGap?: number;        // Candle Stats + Sharp Double Retest: max gap, instead of doubleTopMaxGap (default = DEFAULT_CLIMAX_EXIT's)
+  sharpBaseTolFrac?: number;       // Candle Stats + Sharp Double Retest: level tolerance × height, instead of doubleTopTolFrac (default 0.2)
+  sharpBaseReversalFrac?: number;  // Candle Stats only: strong-reversal retrace, instead of doubleTopReversalFrac (default 0.5)
+  sharpRetestRevBodyMult?: number; // Sharp Double Retest exit only: bar after B1 body ≥ this × avg range = strong B1 (default 2; 0 = off)
+  sharpRetestRev2BarMult?: number; // … OR close 2 bars after B1 ≥ this × avg range from B1 (default 4; 0 = off; both 0 = no check)
+  sharpRetestMinProfitR?: number;  // Sharp Double Retest exit only: exit only if open profit ≥ this × initial risk (default 7; 0 = any profit)
   // Climax Reversal exit (exits/climaxReversal.ts).
   // Baseline is climaxExitLookback; defaults in DEFAULT_CLIMAX_EXIT.
   climaxReversalMultiple?: number; // bar range ÷ baseline that makes a climax bar (default 4.5)
@@ -538,7 +565,7 @@ export function resolveMinPivotGapBars(
 /** Every pivot-affecting setting, clamped, as one stable (interned) object. Pass this — not
  *  the bare gap — to calculatePivotPoints / getPivotPointsUpTo wherever a config is in hand. */
 export function resolvePivotOptions(
-  config: Pick<AutoBacktestConfig, 'minPivotGapBars' | 'pivotSwingBreakBars'>,
+  config: Pick<AutoBacktestConfig, PivotConfigKey>,
 ): PivotOptions {
   return pivotOptionsFrom(config);
 }
@@ -973,14 +1000,14 @@ export function computeEntryMetrics(
   // window skewed by one freak bar is visible as a gap between the two.
   const { brrAvg, rangeAvg, bodyAvg } = averageBarQuality(barQualitySamples);
   const { brrAvgIQR, rangeAvgIQR, bodyAvgIQR } = averageBarQualityIQR(barQualitySamples);
-  const legInteraction = calculateEMAInteraction(candles, end, 20,
+  const legInteraction = calculateEMAInteraction(candles, end, 21,
     windowBars ?? (config.emaInteractionLookback ?? 20));
   // Close-above bias is "always-in" context at the entry bar, not a leg-strength
   // metric — so it windows at currentIndex (with its configured lookback) even
   // when the leg window is active.
   const entryInteraction = end === currentIndex && windowBars === undefined
     ? legInteraction
-    : calculateEMAInteraction(candles, currentIndex, 20, config.emaInteractionLookback ?? 20);
+    : calculateEMAInteraction(candles, currentIndex, 21, config.emaInteractionLookback ?? 20);
   const gapBarRatio = legInteraction.gapBarRatio;
   const closeAboveRatio = entryInteraction.closeAboveRatio;
   const ema20InteractionWindow = entryInteraction.barsCompared;

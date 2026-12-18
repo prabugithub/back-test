@@ -206,7 +206,7 @@ export function runBatchSimulation(
     // `!isReducing` gating in sharedActions.ts).
     if (!isReducing) {
       const entryMetrics = signal.entryMetrics;
-      const emaInteractionFallback = calculateEMAInteraction(candles, candleIndex, 20, config.emaInteractionLookback ?? 20);
+      const emaInteractionFallback = calculateEMAInteraction(candles, candleIndex, 21, config.emaInteractionLookback ?? 20);
       const barQualitySamples = calculateBarQuality(candles, candleIndex, config.barQualityLookback ?? 20);
       trade.brrAvgAtEntry = entryMetrics?.brrAvg ?? averageBarQuality(barQualitySamples).brrAvg;
       trade.brrAvgIQRAtEntry = entryMetrics?.brrAvgIQR ?? averageBarQualityIQR(barQualitySamples).brrAvgIQR;

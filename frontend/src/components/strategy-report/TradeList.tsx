@@ -50,6 +50,7 @@ export function TradeList({ rows, onJump }: { rows: ReportTrade[]; onJump: (tsSe
           {sorted.slice(0, limit).map(t => (
             <tr
               key={t.id}
+              id={`review-row-${t.entryTsSec}`}
               onClick={() => onJump(t.entryTsSec)}
               title={`${t.entryReason}\n— click to show this trade on the chart`}
               className="border-b border-gray-50 cursor-pointer hover:bg-indigo-50/60 group"

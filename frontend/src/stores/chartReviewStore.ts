@@ -36,6 +36,15 @@ export interface ReviewOverlay {
 
 export interface ReviewLine { from: number; to: number; price: number; label: string; color: string; faint?: boolean }
 
+/** Optional: how to rebuild a review's items when the settings it was built from change
+ *  (hooks/useReviewSourceRefresh.ts). E.g. Double Patterns → Session Settings → Double Sharp Base. */
+export interface ReviewSource {
+  /** Key of the settings the list depends on; a different key triggers a rebuild. */
+  keyOf: (config: Record<string, unknown>) => string;
+  /** Items for these settings, same filters as when the review started. */
+  rebuild: (config: Record<string, unknown>) => ReviewItem[];
+}
+
 interface ChartReviewState {
   active: boolean;
   items: ReviewItem[];
@@ -45,8 +54,15 @@ interface ChartReviewState {
   /** First candle timestamp of the series the review was built on (series guard). */
   seriesKey: number | null;
   verdicts: Record<number, Verdict>;
+  /** Rebuilds the list when its settings change; null = a fixed list. */
+  source: ReviewSource | null;
+  /** source.keyOf of the settings the current items were built with. */
+  sourceKey: string | null;
 
-  start: (items: ReviewItem[], pos: number, returnPage: ActivePage, seriesKey: number | null) => void;
+  start: (items: ReviewItem[], pos: number, returnPage: ActivePage, seriesKey: number | null, source?: ReviewSource, sourceKey?: string) => void;
+  /** Swap in rebuilt items (null = keep the current ones), staying on the same candle — or the
+   *  nearest one by time if it is no longer in the list. Records `sourceKey` either way. */
+  replaceItems: (items: ReviewItem[] | null, sourceKey: string) => void;
   go: (pos: number) => void;
   next: () => void;
   prev: () => void;
@@ -63,12 +79,30 @@ export const useChartReviewStore = create<ChartReviewState>((set, get) => ({
   returnPage: 'chart',
   seriesKey: null,
   verdicts: {},
+  source: null,
+  sourceKey: null,
 
-  start: (items, pos, returnPage, seriesKey) => {
+  start: (items, pos, returnPage, seriesKey, source, sourceKey) => {
     if (items.length === 0) return;
     // A different series makes old timestamp-keyed verdicts meaningless.
     const verdicts = get().seriesKey === seriesKey ? get().verdicts : {};
-    set({ active: true, items, pos: Math.min(Math.max(0, pos), items.length - 1), returnPage, seriesKey, verdicts });
+    set({
+      active: true, items, pos: Math.min(Math.max(0, pos), items.length - 1), returnPage, seriesKey, verdicts,
+      source: source ?? null, sourceKey: source ? sourceKey ?? null : null,
+    });
+  },
+  replaceItems: (next, sourceKey) => {
+    if (!next || next.length === 0) { set({ sourceKey }); return; }
+    const cur = get().items[get().pos];
+    let pos = 0;
+    if (cur) {
+      let best = Infinity;
+      next.forEach((it, k) => {
+        const d = Math.abs(it.timestamp - cur.timestamp);
+        if (d < best) { best = d; pos = k; }
+      });
+    }
+    set({ items: next, pos, sourceKey });
   },
   go: (pos) => {
     const { items } = get();

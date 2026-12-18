@@ -1,9 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Crosshair, Play } from 'lucide-react';
 import type { Candle } from '../../types';
-import type { ReviewOverlay } from '../../stores/chartReviewStore';
+import type { ReviewOverlay, ReviewSource } from '../../stores/chartReviewStore';
 import { formatTimestamp } from '../../utils/formatters';
 import { findDoublePatterns, summarizeDoubles, type DoublePattern, type DoubleSummary } from '../../utils/candleStats/doublePatterns';
+import {
+  doubleGroups, doubleLabel, doubleListOrder, doubleOverlay, doubleReviewSource, doubleSettingsKey,
+  filterDoubles, groupOfIn, type DoubleKindF as KindF, type DoubleSharpF as SharpF,
+} from '../../utils/candleStats/doubleReview';
 
 // Candle Statistics → "Double tops & bottoms". Patterns from utils/candleStats/doublePatterns
 // (the Climax exits' findDoubleTop + Session Settings → Double Top Gap / Max Gap / Tol /
@@ -12,7 +16,6 @@ import { findDoublePatterns, summarizeDoubles, type DoublePattern, type DoubleSu
 const MIN_N = 30;
 const TH = 'p-2 text-left text-[10px] font-bold text-slate-400 uppercase whitespace-nowrap';
 const LIST_MAX = 300;
-type KindF = 'all' | 'top' | 'bottom';
 
 const fin = (v: number) => Number.isFinite(v);
 const pc = (k: number, n: number) => (n > 0 ? `${((100 * k) / n).toFixed(0)}%` : '—');
@@ -26,7 +29,8 @@ interface Props {
   /** Year of each bar and the page's Years filter. */
   yearOf: (i: number) => number;
   yearPass: (i: number) => boolean;
-  onReview: (list: number[], startAt: number, labelOf: (i: number) => string, overlayOf?: (i: number) => ReviewOverlay | undefined) => void;
+  onReview: (list: number[], startAt: number, labelOf: (i: number) => string, overlayOf?: (i: number) => ReviewOverlay | undefined,
+    rebuild?: { source: ReviewSource; sourceKey: string }) => void;
 }
 
 export function DoublePatternsSection({ candles, config, end, yearOf, yearPass, onReview }: Props) {
@@ -34,17 +38,15 @@ export function DoublePatternsSection({ candles, config, end, yearOf, yearPass, 
   // One pattern per first top: keep only the earliest second top for each (kind, top 1), so the
   // tables stop counting the same first top several times.
   const [onePerFirst, setOnePerFirst] = useState(false);
+  // Filter by the Double Sharp Base verdict of the first top / bottom (Session Settings → Double
+  // Sharp Base). 'sharp' / 'not' drop patterns with no verdict (too few bars for the baseline).
+  const [sharpF, setSharpF] = useState<SharpF>('all');
   const { patterns, settings } = useMemo(() => findDoublePatterns(candles, config, end), [candles, config, end]);
 
   // Sibling groups: every pattern (all years, ignoring the toggle) sharing a kind + first top,
   // ordered by second top. #k in the UI = position in this group.
-  const groups = useMemo(() => {
-    const g = new Map<string, DoublePattern[]>();
-    for (const p of patterns) { const k = `${p.kind}:${p.top1}`; let a = g.get(k); if (!a) g.set(k, a = []); a.push(p); }
-    for (const a of g.values()) a.sort((x, y) => x.top2 - y.top2);
-    return g;
-  }, [patterns]);
-  const groupOf = (p: DoublePattern) => groups.get(`${p.kind}:${p.top1}`) ?? [p];
+  const groups = useMemo(() => doubleGroups(patterns), [patterns]);
+  const groupOf = (p: DoublePattern) => groupOfIn(groups, p);
 
   // Other same-kind patterns overlapping [top 1, top 2] in time (siblings included).
   const overlaps = useMemo(() => {
@@ -63,15 +65,23 @@ export function DoublePatternsSection({ candles, config, end, yearOf, yearPass, 
     return out;
   }, [patterns]);
 
-  const pool = useMemo(() => (onePerFirst ? [...groups.values()].map(g => g[0]) : patterns), [onePerFirst, groups, patterns]);
-  const inYears = useMemo(() => pool.filter(p => yearPass(p.top2)), [pool, yearPass]);
-  const shown = useMemo(() => (kind === 'all' ? inYears : inYears.filter(p => p.kind === kind)), [inYears, kind]);
+  // inYearsAll is before the Sharp base filter — the Sharp vs Not sharp rows compare both halves.
+  // Same pipeline as a rebuilt chart review (utils/candleStats/doubleReview.ts).
+  const { inYearsAll, inYears, shown } = useMemo(
+    () => filterDoubles(patterns, groups, { kind, sharpF, onePerFirst, yearPass }),
+    [patterns, groups, kind, sharpF, onePerFirst, yearPass]);
 
-  const kindRows = useMemo(() => [
-    ['Double tops', summarizeDoubles(inYears.filter(p => p.kind === 'top'))],
-    ['Double bottoms', summarizeDoubles(inYears.filter(p => p.kind === 'bottom'))],
-    ['Both', summarizeDoubles(inYears)],
-  ] as [string, DoubleSummary][], [inYears]);
+  const kindRows = useMemo(() => {
+    const ofKind = kind === 'all' ? inYearsAll : inYearsAll.filter(p => p.kind === kind);
+    const tag = kind === 'all' ? '' : kind === 'top' ? ' (tops)' : ' (bottoms)';
+    return [
+      ['Double tops', summarizeDoubles(inYears.filter(p => p.kind === 'top'))],
+      ['Double bottoms', summarizeDoubles(inYears.filter(p => p.kind === 'bottom'))],
+      ['Both', summarizeDoubles(inYears)],
+      [`Sharp base${tag}`, summarizeDoubles(ofKind.filter(p => p.sharp === true))],
+      [`Not sharp${tag}`, summarizeDoubles(ofKind.filter(p => p.sharp === false))],
+    ] as [string, DoubleSummary][];
+  }, [inYears, inYearsAll, kind]);
 
   const yearRows = useMemo(() => {
     const g = new Map<number, DoublePattern[]>();
@@ -79,44 +89,21 @@ export function DoublePatternsSection({ candles, config, end, yearOf, yearPass, 
     return [...g.entries()].sort((a, b) => a[0] - b[0]).map(([y, ps]) => [String(y), summarizeDoubles(ps)] as [string, DoubleSummary]);
   }, [shown, yearOf]);
 
-  const list = useMemo(() => [...shown].sort((a, b) => b.top2 - a.top2), [shown]);
+  const list = useMemo(() => doubleListOrder(shown), [shown]);
   const byTop2 = useMemo(() => new Map(list.map(p => [p.top2, p])), [list]);
   const labelOf = (i: number) => {
     const p = byTop2.get(i);
-    if (!p) return 'Double top / bottom';
-    const g = groupOf(p);
-    const tag = p.kind === 'top' ? 'T' : 'B';
-    const shared = g.length > 1 ? ` · ${tag}1 shared by ${g.length} patterns (this is #${g.indexOf(p) + 1})` : '';
-    return `Double ${p.kind} · ${p.stage}${p.result ? ` → ${p.result}` : ''} · height ${f(p.heightPct)}%${shared}`;
+    return p ? doubleLabel(p, groupOf(p)) : 'Double top / bottom';
   };
-  // Chart drawings per pattern: T1 / T2 (B1 / B2) marks and the neckline from top 1 to the bar
-  // that confirmed / broke the pattern (to top 2 while still pending). Sibling patterns on the
-  // same first top are drawn faint: their second top (#k) and their neckline.
+  // Chart drawings per pattern (utils/candleStats/doubleReview.ts → doubleOverlay).
   const overlayOf = (i: number): ReviewOverlay | undefined => {
     const p = byTop2.get(i);
-    if (!p) return undefined;
-    const ts = (k: number) => candles[Math.max(0, Math.min(candles.length - 1, k))].timestamp;
-    const top = p.kind === 'top';
-    const color = top ? '#be123c' : '#047857';
-    const tag = top ? 'T' : 'B';
-    const g = groupOf(p);
-    const k = g.indexOf(p) + 1;
-    const neckEnd = (q: DoublePattern) => ts(q.stageBar >= 0 ? q.stageBar : q.top2);
-    const sibs = g.filter(q => q !== p);
-    return {
-      marks: [
-        { time: ts(p.top1), price: p.price1, label: g.length > 1 ? `${tag}1 ×${g.length}` : `${tag}1`, above: top, color },
-        { time: ts(p.top2), price: p.price2, label: g.length > 1 ? `${tag}2 #${k}` : `${tag}2`, above: top, color },
-        ...sibs.map(q => ({ time: ts(q.top2), price: q.price2, label: `#${g.indexOf(q) + 1}`, above: top, color, faint: true })),
-      ],
-      line: {
-        from: ts(p.top1), to: neckEnd(p), price: p.neck, color: '#475569',
-        label: `neck${p.stage === 'confirmed' ? ' · confirmed' : p.stage === 'broken' ? ' · broken' : ''}`,
-      },
-      lines: sibs.map(q => ({ from: ts(q.top1), to: neckEnd(q), price: q.neck, color: '#64748b', faint: true, label: `#${g.indexOf(q) + 1} ${q.stage}` })),
-    };
+    return p ? doubleOverlay(p, groupOf(p), candles) : undefined;
   };
-  const review = (startAt: number) => onReview(list.map(p => p.top2), startAt, labelOf, overlayOf);
+  // The source lets an open review follow Session Settings → Double Sharp Base changes made on
+  // another page (hooks/useReviewSourceRefresh.ts), keeping these filters.
+  const review = (startAt: number) => onReview(list.map(p => p.top2), startAt, labelOf, overlayOf,
+    { source: doubleReviewSource(candles, end, { kind, sharpF, onePerFirst, yearPass }), sourceKey: doubleSettingsKey(config) });
   const time = (i: number) => (i >= 0 && candles[i] ? formatTimestamp(candles[i].timestamp) : '—');
 
   return (
@@ -133,7 +120,15 @@ export function DoublePatternsSection({ candles, config, end, yearOf, yearPass, 
           <input type="checkbox" checked={onePerFirst} onChange={e => setOnePerFirst(e.target.checked)} />
           One per first top
         </label>
-        <span className="text-slate-400" title="Session Settings → Climax exit hooks. The same values drive the Climax Profit / Reversal exits and the Double Top Guard.">
+        <div className="flex gap-1 items-center"
+          title="Double Sharp Base of the first top / bottom: few bars CLOSE near its price on either side (Session Settings → Double Sharp Base). Sharp / Not sharp filter the tables, the list and the chart review; patterns with no verdict (too few bars before the first top) are left out of both. The Sharp base / Not sharp rows always compare both.">
+          <span className="text-slate-500">Base:</span>
+          {([['all', 'All'], ['sharp', 'Sharp'], ['not', 'Not sharp']] as [SharpF, string][]).map(([k, l]) => (
+            <button key={k} onClick={() => setSharpF(k)}
+              className={`px-2.5 py-1 rounded border ${sharpF === k ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}>{l}</button>
+          ))}
+        </div>
+        <span className="text-slate-400" title="Session Settings → Double Sharp Base → Stats Min Gap / Max Gap / Tol / Reversal. This section only: the Double Top Gap / Max Gap / Tol / Reversal settings (Climax Exits card) are for trading and are not used here.">
           Session Settings: gap {settings.minGap}–{settings.maxGap} bars · tol {settings.tolFrac} × height · strong reversal {settings.reversalFrac} × depth
         </span>
       </div>
@@ -156,6 +151,7 @@ export function DoublePatternsSection({ candles, config, end, yearOf, yearPass, 
               {['', 'Kind', 'Top / bottom 1', 'Top / bottom 2', 'Gap'].map(h => <th key={h} className={TH}>{h}</th>)}
               <th className={TH} title="How many patterns (all years) share this first top / bottom, and this pattern's place among them by second top (#1 = earliest)">Same 1st</th>
               <th className={TH} title="Other patterns of the same kind (all years) whose span overlaps this one's first → second top">Overlaps</th>
+              <th className={TH} title="Double Sharp Base of the first top / bottom: bars CLOSING within the band of its price, left (before) · right (after, up to the neck bar) · mid (% of all bars between the two tops) · neck distance in bands. ✓ = passes Max Left / Max Right closes, Max Mid Closes % and Min Height × Band">Sharp L · R · mid · neck</th>
               {['Prices (1 · 2 · neck)', 'Height', 'Tol used', 'Stage', 'Strong rev.', 'Result', 'MFE'].map(h => <th key={h} className={TH}>{h}</th>)}
             </tr>
           </thead>
@@ -169,6 +165,10 @@ export function DoublePatternsSection({ candles, config, end, yearOf, yearPass, 
                 <td className="p-2 font-mono">{p.top2 - p.top1}</td>
                 <td className="p-2 font-mono">{(() => { const g = groupOf(p); return g.length > 1 ? <span>{g.length} <span className="text-slate-400">#{g.indexOf(p) + 1}</span></span> : <span className="text-slate-300">1</span>; })()}</td>
                 <td className={`p-2 font-mono ${(overlaps.get(p) ?? 0) === 0 ? 'text-slate-300' : ''}`}>{overlaps.get(p) ?? 0}</td>
+                <td className="p-2 font-mono whitespace-nowrap" title={p.bandPct !== null ? `band ${f(p.bandPct)}%` : 'not enough bars before the first top for the average range'}>
+                  {p.sharp === null ? <span className="text-slate-300">—</span>
+                    : <span className={p.sharp ? 'text-emerald-700' : 'text-slate-500'}>{p.leftCloses} · {p.rightCloses} · {f(p.midPct ?? NaN, 0)}% · {f(p.heightBands ?? NaN, 1)}×{p.sharp ? ' ✓' : ''}</span>}
+                </td>
                 <td className="p-2 font-mono whitespace-nowrap">{f(p.price1)} · {f(p.price2)} · {f(p.neck)}</td>
                 <td className="p-2 font-mono">{f(p.heightPct)}%</td>
                 <td className="p-2 font-mono">{f(p.tolUsed)}</td>

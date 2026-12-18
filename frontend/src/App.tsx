@@ -22,6 +22,7 @@ import { Save, FilePlus, RotateCcw } from 'lucide-react';
 import { PerformanceDashboard } from './components/PerformanceDashboard';
 import { AutoBacktestPanel } from './components/AutoBacktestPanel';
 import { PageNavTabs, type ActivePage } from './components/PageNavTabs';
+import { SessionSettingsButton } from './components/SessionSettingsButton';
 import { StructureStatsPage } from './components/StructureStatsPage';
 import { CandleStatsPage } from './components/CandleStatsPage';
 import { ChartReviewNavigator } from './components/ChartReviewNavigator';
@@ -126,7 +127,7 @@ function App() {
             <div className="flex-1 flex flex-col relative h-full">
 
               {/* ── Shared Chart Toolbar (applies to the active/focused chart) ── */}
-              <div className="relative z-[100]">
+              <div className="relative z-[100] flex items-center bg-white border-b">
                 <ChartToolbar
                   activeTool={sharedActiveTool}
                   onToolChange={(tool) => setSharedActiveTool(tool)}
@@ -139,6 +140,9 @@ function App() {
                   isUploadingScreenshot={chartCallbacks.isUploadingScreenshot ?? false}
                   hasSelection={chartCallbacks.hasSelection ?? false}
                 />
+                <div className="ml-auto shrink-0 px-2">
+                  <SessionSettingsButton />
+                </div>
               </div>
 
               {/* Chart Area */}

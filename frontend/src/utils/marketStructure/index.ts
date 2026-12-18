@@ -5,7 +5,7 @@
 // the experimental AdvancedChart layer. Pure and side-effect free; never imports the engine.
 
 import type { Candle, LegSegment } from '../../types';
-import { getAlBrooksRunUpTo, getPivotPointsUpTo, pivotOptionsFrom, type PivotOptions } from '../indicators';
+import { getAlBrooksRunUpTo, getPivotPointsUpTo, pivotOptionsFrom, type PivotOptions, type PivotConfigRaw } from '../indicators';
 import { buildLegSequence } from '../legSequence';
 import { resolveStructureParams, type StructureConfig } from './params';
 import { buildStructureTimeline } from './timeline';
@@ -32,7 +32,7 @@ export {
 
 // Same resolution as resolvePivotOptions in the engine (both go through indicators'
 // pivotOptionsFrom) — not imported from the engine, because the engine imports this module.
-function gapOf(config: { minPivotGapBars?: number; pivotSwingBreakBars?: number }): PivotOptions {
+function gapOf(config: PivotConfigRaw): PivotOptions {
   return pivotOptionsFrom(config);
 }
 

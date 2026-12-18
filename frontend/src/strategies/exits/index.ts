@@ -58,6 +58,7 @@ import { legDecayExit } from './legDecay';
 import { climaxProfitExit, legDecayWithClimax } from './climax';
 import { climaxProfitBodyExit } from './climaxBody';
 import { climaxReversalExit, legDecayWithClimaxReversal } from './climaxReversal';
+import { doubleSharpRetestExit } from './doubleSharpRetest';
 
 export const EXIT_HOOKS: Record<string, ExitHookEntry> = {
   'leg-decay': {
@@ -89,6 +90,11 @@ export const EXIT_HOOKS: Record<string, ExitHookEntry> = {
     label: 'Leg Decay + Climax Reversal',
     description: 'Leg Decay, plus the Climax Reversal rules checked first: a reversal bar after a 4.5x bar, or a strong double top/bottom reversal, books an in-profit trade at its close.',
     hook: legDecayWithClimaxReversal,
+  },
+  'double-sharp-retest': {
+    label: 'Sharp Double Retest (B2 / T2 touch of a sharp B1 / T1)',
+    description: 'Books an in-profit short at the close of the first bar that comes back to test a SHARP first bottom (double bottom), and an in-profit long at the first test of a sharp first top. Uses Session Settings → Double Sharp Base: Stats Min Gap / Max Gap / Tol for the pattern and the sharp-base verdict for B1 / T1 — the same rules as Candle Stats → Double tops & bottoms. Losing trades are left to the stop. Stack it under another exit hook to keep that hook\'s exits.',
+    hook: doubleSharpRetestExit,
   },
   'breakeven-trail': {
     label: 'Breakeven, then ATR Trail',

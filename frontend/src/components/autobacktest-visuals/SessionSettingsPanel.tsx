@@ -1,60 +1,16 @@
-import { X, Settings2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { X, Settings2, Maximize2, Minimize2 } from 'lucide-react';
 import { useChargesStore } from '../../stores/chargesStore';
 import { MULTI_TRADE_DEFAULT_CAP, DEFAULT_LOT_SIZE, type AutoBacktestConfig } from '../../utils/autoBacktestEngine';
-import { DEFAULT_TREND_DAY_WINDOWS } from '../../strategies/strongTrendH1';
-import { DEFAULT_CLIMAX_EXIT } from '../../strategies/exits/climax';
-import { DEFAULT_CHOP_GUARD } from '../../strategies/chopGuard';
-import { DEFAULT_RETRACE_GUARD } from '../../strategies/retraceGuard';
-
-/** Retrace Guard entry hook. Bar body baseline uses Bar Range Lookback. */
-const RETRACE_GUARD_INPUTS: Array<{
-  key: keyof typeof DEFAULT_RETRACE_GUARD; label: string; title: string; min: number; max: number; step: number;
-}> = [
-  { key: 'retraceGuardMinLegPct', label: 'Major Leg %', min: 0, max: 20, step: 0.1,
-    title: 'Retrace Guard entry hook: a swing low (high) is major when the leg into it is at least this % of the leg start price' },
-  { key: 'retraceGuardFrac', label: 'Retrace Frac', min: 0.1, max: 1.5, step: 0.05,
-    title: 'Retrace Guard entry hook: a close this fraction of the leg back off the major low (high) arms the guard, and a trigger closing back under it is allowed. 0.5 = 50% retrace' },
-  { key: 'retraceGuardMaxFrac', label: 'Retrace Max', min: 0.5, max: 5, step: 0.05,
-    title: 'Retrace Guard entry hook: top of the blocking zone. A trigger whose close is beyond this fraction of the leg is allowed (the major low/high is stale). 1.25 = 125%' },
-  { key: 'retraceGuardBullBars', label: 'Retrace Bars', min: 1, max: 10, step: 1,
-    title: 'Retrace Guard entry hook: decent bull bars (bear bars off a major high) required in a row since the major swing' },
-  { key: 'retraceGuardBodyMult', label: 'Retrace Body ×', min: 0, max: 5, step: 0.1,
-    title: 'Retrace Guard entry hook: a bar is decent when its body is at least this many times the mean body of the previous Bar Range Lookback bars' },
-];
-
-/** Chop Guard entry hook. ER uses the Efficiency Ratio lookback; EMA distance is in ATR. */
-const CHOP_GUARD_INPUTS: Array<{
-  key: keyof typeof DEFAULT_CHOP_GUARD; label: string; title: string; min: number; max: number; step: number;
-}> = [
-  { key: 'chopMinEfficiency', label: 'Chop Min ER', min: 0, max: 1, step: 0.05,
-    title: 'Chop Guard entry hook: an entry is blocked as chop when the efficiency ratio (over the ER lookback) is below this. 0 disables this check' },
-  { key: 'chopMinEmaAtr', label: 'Chop Min EMA ATR', min: -2, max: 5, step: 0.1,
-    title: 'Chop Guard entry hook: the close must be at least this many ATRs beyond EMA21 on the trade side (above for a long, below for a short). Negative values allow entries slightly on the wrong side' },
-];
-import {
-  DEFAULT_ENTRY_HOOK_LOOKBACK,
-  ENTRY_HOOK_LOOKBACK_MIN,
-  ENTRY_HOOK_LOOKBACK_MAX,
-} from '../../utils/entryHook';
-import {
-  DEFAULT_EXIT_HOOK_LOOKBACK,
-  EXIT_HOOK_LOOKBACK_MIN,
-  EXIT_HOOK_LOOKBACK_MAX,
-} from '../../utils/exitHook';
 import { STRUCTURE_PARAM_DEFS, TRENDLINE_PARAM_DEFS } from '../../utils/marketStructure';
 import { CardShell } from './CardShell';
+import { PivotBarsSection } from './PivotBarsSection';
+import { DoubleSharpBaseSection } from './DoubleSharpBaseSection';
+import { ClimaxExitSection } from './ClimaxExitSection';
+import { ChopGuardSection, RetraceGuardSection } from './GuardSections';
+import { HookWindowsSection, TrendDaySection } from './TrendDayAndHookSections';
 
-const TREND_DAY_INPUTS: {
-  key: keyof typeof DEFAULT_TREND_DAY_WINDOWS; label: string; title: string; min: number; max: number;
-}[] = [
-  { key: 'trendDayAdrDays', label: 'TD ADR Days', min: 3, max: 40, title: 'Strong-Trend H1: prior sessions averaged into the average daily range (ADR) that every day-range ratio is measured against' },
-  { key: 'trendDayMultiDayLookback', label: 'TD Multi-Day', min: 2, max: 20, title: 'Strong-Trend H1: sessions before yesterday that form the multi-day range — breaking out of it scores up, opening just under its high scores down' },
-  { key: 'trendDayLateBars', label: 'TD Late Bars', min: 6, max: 40, title: "Strong-Trend H1: yesterday's last N bars read for the late breakout (two bull legs, clean bars) and the buy-climax check" },
-  { key: 'trendDayPdhBreakBars', label: 'TD PDH Bars', min: 1, max: 30, title: "Strong-Trend H1: today's first N bars in which price must trade above the previous day's high (a gap above counts). No break in time = not a trend day" },
-  { key: 'trendDayFirstHourBars', label: 'TD 1st Hour', min: 3, max: 30, title: "Strong-Trend H1: bars treated as today's opening range / first hour for the trend-vs-chop read" },
-  { key: 'trendDayGapBarsMin', label: 'TD Gap Bars', min: 5, max: 60, title: 'Strong-Trend H1: consecutive bars not touching EMA21 after which an H1 far from the EMA is allowed on a strong day (Brooks 20 gap bars)' },
-  { key: 'trendDayMaxEntries', label: 'TD Max/Day', min: 1, max: 10, title: 'Strong-Trend H1: most entries the hook approves in one session' },
-];
+const WIDE_KEY = 'sessionSettings.wide';
 
 interface SessionSettingsPanelProps {
   config: AutoBacktestConfig;
@@ -72,6 +28,19 @@ interface SessionSettingsPanelProps {
 export function SessionSettingsPanel({ config, onChange, isOpen, onClose, onOpenCharges }: SessionSettingsPanelProps) {
   const showCharges = useChargesStore(s => s.showCharges);
   const setShowCharges = useChargesStore(s => s.setShowCharges);
+  // Wide view: drawer spans most of the screen and the cards flow into 2–3 columns.
+  // Remembered across visits (UI preference only, not part of the session config).
+  const [wide, setWide] = useState(() => localStorage.getItem(WIDE_KEY) === '1');
+  const toggleWide = () => setWide(w => {
+    localStorage.setItem(WIDE_KEY, w ? '0' : '1');
+    return !w;
+  });
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
   return (
     <>
       <div
@@ -81,7 +50,7 @@ export function SessionSettingsPanel({ config, onChange, isOpen, onClose, onOpen
         }`}
       />
       <div
-        className={`fixed inset-y-0 right-0 w-96 bg-white border-l border-slate-200 shadow-2xl z-[120] overflow-y-auto transition-transform duration-300 ease-out ${
+        className={`fixed inset-y-0 right-0 ${wide ? 'w-[min(1240px,96vw)]' : 'w-96'} bg-white border-l border-slate-200 shadow-2xl z-[120] overflow-y-auto transition-[transform,width] duration-300 ease-out ${
           isOpen ? 'translate-x-0' : 'translate-x-full'
         }`}
       >
@@ -90,12 +59,24 @@ export function SessionSettingsPanel({ config, onChange, isOpen, onClose, onOpen
             <Settings2 size={16} className="text-slate-500" />
             <h3 className="text-sm font-bold text-slate-800">Session Settings</h3>
           </div>
-          <button onClick={onClose} className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors">
-            <X size={16} />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={toggleWide}
+              title={wide ? 'Narrow view (single column)' : 'Wide view (cards in columns)'}
+              className="flex items-center gap-1 px-1.5 py-1 rounded-lg text-[11px] text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors"
+            >
+              {wide ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              {wide ? 'Narrow' : 'Expand'}
+            </button>
+            <button onClick={onClose} title="Close (Esc)" className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors">
+              <X size={16} />
+            </button>
+          </div>
         </div>
 
-        <div className="p-4 flex flex-col gap-3">
+        <div className={wide
+          ? 'p-4 columns-1 md:columns-2 xl:columns-3 gap-3 *:break-inside-avoid *:mb-3'
+          : 'p-4 flex flex-col gap-3'}>
           <CardShell title="Position Management">
             <label className="flex items-center gap-1.5 cursor-pointer select-none mb-1.5">
               <input
@@ -346,7 +327,7 @@ export function SessionSettingsPanel({ config, onChange, isOpen, onClose, onOpen
                 />
               </div>
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] text-gray-500" title="Bars looked back for EMA20 gap-bar / always-in interaction instrumentation on trade records">EMA20 Int</span>
+                <span className="text-[10px] text-gray-500" title="Bars looked back for EMA21 gap-bar / always-in interaction instrumentation on trade records">EMA21 Int</span>
                 <input
                   type="number" min={5} max={50} value={config.emaInteractionLookback}
                   onChange={e => onChange({ emaInteractionLookback: Number(e.target.value) })}
@@ -358,22 +339,6 @@ export function SessionSettingsPanel({ config, onChange, isOpen, onClose, onOpen
                 <input
                   type="number" min={4} max={30} value={config.consecutiveBreakLookback ?? 10}
                   onChange={e => onChange({ consecutiveBreakLookback: Number(e.target.value) })}
-                  className="w-12 px-1.5 py-1 text-xs border rounded text-center"
-                />
-              </div>
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] text-gray-500" title="Minimum bars between two pivots of the SAME type. A qualifying signal closer than this to the last pivot of the same type is dropped (the first one is kept), so a single impulse can't print an LL and then an HL on adjacent bars. Raise it for a sparser structure skeleton. 1 = off (legacy).">Min Pivot Gap</span>
-                <input
-                  type="number" min={1} max={10} value={config.minPivotGapBars ?? 2}
-                  onChange={e => onChange({ minPivotGapBars: Number(e.target.value) })}
-                  className="w-12 px-1.5 py-1 text-xs border rounded text-center"
-                />
-              </div>
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] text-gray-500" title="Swing-break pivot: bull, bull, then ONE bear bar that CLOSES below both bull lows is a swing-high pivot (mirror: bear, bear, bull closing above both highs = swing-low pivot) — but only if one of those 3 bars holds the highest high (lowest low) of the N bars before the pattern, so mid-leg / range / doji patterns don't count. 0 = off (legacy).">Swing-Break Pivot</span>
-                <input
-                  type="number" min={0} max={50} value={config.pivotSwingBreakBars ?? 0}
-                  onChange={e => onChange({ pivotSwingBreakBars: Number(e.target.value) })}
                   className="w-12 px-1.5 py-1 text-xs border rounded text-center"
                 />
               </div>
@@ -401,145 +366,6 @@ export function SessionSettingsPanel({ config, onChange, isOpen, onClose, onOpen
                   className="w-12 px-1.5 py-1 text-xs border rounded text-center"
                 />
               </div>
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] text-gray-500" title="How many candles (ending at the trigger bar) a Custom Entry Hook receives as ctx.candles, so your algorithm never has to maintain its own history">Entry Hook Candles</span>
-                <input
-                  type="number"
-                  min={ENTRY_HOOK_LOOKBACK_MIN}
-                  max={ENTRY_HOOK_LOOKBACK_MAX}
-                  step={50}
-                  value={config.entryHookLookback ?? DEFAULT_ENTRY_HOOK_LOOKBACK}
-                  onChange={e => onChange({ entryHookLookback: Number(e.target.value) })}
-                  className="w-16 px-1.5 py-1 text-xs border rounded text-center"
-                />
-              </div>
-              {/* Deliberately a smaller default than the entry hook's: this window is rebuilt
-                  on every bar of every OPEN TRADE, not only on signal bars. */}
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] text-gray-500" title="How many candles (ending at the current bar) a Custom Exit Hook receives as ctx.candles. Rebuilt every bar a trade is open, so keep it no larger than your trade management actually reads">Exit Hook Candles</span>
-                <input
-                  type="number"
-                  min={EXIT_HOOK_LOOKBACK_MIN}
-                  max={EXIT_HOOK_LOOKBACK_MAX}
-                  step={50}
-                  value={config.exitHookLookback ?? DEFAULT_EXIT_HOOK_LOOKBACK}
-                  onChange={e => onChange({ exitHookLookback: Number(e.target.value) })}
-                  className="w-16 px-1.5 py-1 text-xs border rounded text-center"
-                />
-              </div>
-              {/* Climax Profit window — read only by the climax-profit / leg-decay-climax exit hooks.
-                  The baseline is taken from ctx.candles, so it must stay below Exit Hook Candles. */}
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] text-gray-500" title="Climax Profit exit hook: prior bars averaged into the baseline candle range (high − low) the current bar is compared against">Climax Lookback</span>
-                <input
-                  type="number" min={2} max={200}
-                  value={config.climaxExitLookback ?? DEFAULT_CLIMAX_EXIT.climaxExitLookback}
-                  onChange={e => onChange({ climaxExitLookback: Number(e.target.value) })}
-                  className="w-12 px-1.5 py-1 text-xs border rounded text-center"
-                />
-              </div>
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] text-gray-500" title="Climax Profit exit hook: a bar whose range is at least this many times the baseline closes any in-profit long or short at that bar's close">Climax Multiple</span>
-                <input
-                  type="number" min={1.5} max={20} step={0.5}
-                  value={config.climaxExitMultiple ?? DEFAULT_CLIMAX_EXIT.climaxExitMultiple}
-                  onChange={e => onChange({ climaxExitMultiple: Number(e.target.value) })}
-                  className="w-12 px-1.5 py-1 text-xs border rounded text-center"
-                />
-              </div>
-              {/* Double top/bottom rule of the same hook (Climax Profit and Climax Reversal).
-                  Tops/bottoms are the engine's pivot swings, and both must sit inside
-                  ctx.candles, so Max Gap + the trade's length must stay below Exit Hook Candles. */}
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] text-gray-500" title="Climax exit hooks: fewest bars between the two tops (long) or two bottoms (short) of a double top / bottom">Double Top Gap</span>
-                <input
-                  type="number" min={5} max={1000}
-                  value={config.doubleTopMinGap ?? DEFAULT_CLIMAX_EXIT.doubleTopMinGap}
-                  onChange={e => onChange({ doubleTopMinGap: Number(e.target.value) })}
-                  className="w-12 px-1.5 py-1 text-xs border rounded text-center"
-                />
-              </div>
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] text-gray-500" title="Climax exit hooks: most bars between the two tops / bottoms — how far back the first one is searched. Keep below Exit Hook Candles">Double Top Max Gap</span>
-                <input
-                  type="number" min={10} max={1000}
-                  value={config.doubleTopMaxGap ?? DEFAULT_CLIMAX_EXIT.doubleTopMaxGap}
-                  onChange={e => onChange({ doubleTopMaxGap: Number(e.target.value) })}
-                  className="w-12 px-1.5 py-1 text-xs border rounded text-center"
-                />
-              </div>
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] text-gray-500" title="Climax exit hooks: how far apart the two tops / bottoms may be and still count as the same level, as a fraction of the pattern height (higher top to neckline). 0.2 = within 20% of the height, so a small undercut / shortfall still counts">Double Top Tol</span>
-                <input
-                  type="number" min={0.05} max={1} step={0.05}
-                  value={config.doubleTopTolFrac ?? DEFAULT_CLIMAX_EXIT.doubleTopTolFrac}
-                  onChange={e => onChange({ doubleTopTolFrac: Number(e.target.value) })}
-                  className="w-12 px-1.5 py-1 text-xs border rounded text-center"
-                />
-              </div>
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] text-gray-500" title="Climax Profit exit hook: a reversal is strong once the close has retraced this fraction of the way from the second top / bottom to the neckline, on a bar closing against the trade. 1 = neckline break">Double Top Reversal</span>
-                <input
-                  type="number" min={0.1} max={1.5} step={0.1}
-                  value={config.doubleTopReversalFrac ?? DEFAULT_CLIMAX_EXIT.doubleTopReversalFrac}
-                  onChange={e => onChange({ doubleTopReversalFrac: Number(e.target.value) })}
-                  className="w-12 px-1.5 py-1 text-xs border rounded text-center"
-                />
-              </div>
-              {/* Climax Reversal exit hook. Baseline = Climax Lookback. */}
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] text-gray-500" title="Climax Reversal exit: a bar whose range is at least this many times the Climax Lookback baseline is a climax bar">Climax Rev Multiple</span>
-                <input
-                  type="number" min={1.5} max={20} step={0.5}
-                  value={config.climaxReversalMultiple ?? DEFAULT_CLIMAX_EXIT.climaxReversalMultiple}
-                  onChange={e => onChange({ climaxReversalMultiple: Number(e.target.value) })}
-                  className="w-12 px-1.5 py-1 text-xs border rounded text-center"
-                />
-              </div>
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] text-gray-500" title="Climax Reversal exit: a bar closing against the trade within this many bars after the climax bar books the profit.">Climax Rev Window</span>
-                <input
-                  type="number" min={1} max={200}
-                  value={config.climaxReversalWindow ?? DEFAULT_CLIMAX_EXIT.climaxReversalWindow}
-                  onChange={e => onChange({ climaxReversalWindow: Number(e.target.value) })}
-                  className="w-12 px-1.5 py-1 text-xs border rounded text-center"
-                />
-              </div>
-              {CHOP_GUARD_INPUTS.map(({ key, label, title, min, max, step }) => (
-                <div key={key} className="flex items-center justify-between gap-1">
-                  <span className="text-[10px] text-gray-500" title={title}>{label}</span>
-                  <input
-                    type="number" min={min} max={max} step={step}
-                    value={config[key] ?? DEFAULT_CHOP_GUARD[key]}
-                    onChange={e => onChange({ [key]: Number(e.target.value) })}
-                    className="w-12 px-1.5 py-1 text-xs border rounded text-center"
-                  />
-                </div>
-              ))}
-              {/* Retrace Guard entry hook — major-swing bounce veto. */}
-              {RETRACE_GUARD_INPUTS.map(({ key, label, title, min, max, step }) => (
-                <div key={key} className="flex items-center justify-between gap-1">
-                  <span className="text-[10px] text-gray-500" title={title}>{label}</span>
-                  <input
-                    type="number" min={min} max={max} step={step}
-                    value={config[key] ?? DEFAULT_RETRACE_GUARD[key]}
-                    onChange={e => onChange({ [key]: Number(e.target.value) })}
-                    className="w-12 px-1.5 py-1 text-xs border rounded text-center"
-                  />
-                </div>
-              ))}
-              {/* Strong-trend-day windows — read only by the Strong-Trend H1 entry hook. */}
-              {TREND_DAY_INPUTS.map(({ key, label, title, min, max }) => (
-                <div key={key} className="flex items-center justify-between gap-1">
-                  <span className="text-[10px] text-gray-500" title={title}>{label}</span>
-                  <input
-                    type="number" min={min} max={max}
-                    value={config[key] ?? DEFAULT_TREND_DAY_WINDOWS[key]}
-                    onChange={e => onChange({ [key]: Number(e.target.value) })}
-                    className="w-12 px-1.5 py-1 text-xs border rounded text-center"
-                  />
-                </div>
-              ))}
             </div>
             <div className="flex items-center justify-between gap-2 mt-2">
               <span className="text-[10px] text-gray-500" title="Full keeps per-candle BRR/CLV/UWR/LWR arrays for every leg/pullback (in-memory + export); Averages keeps only the per-segment averages (also what is persisted to the cloud session)">Leg Seq Detail</span>
@@ -553,6 +379,20 @@ export function SessionSettingsPanel({ config, onChange, isOpen, onClose, onOpen
               </select>
             </div>
           </CardShell>
+
+          <HookWindowsSection config={config} onChange={onChange} />
+
+          <PivotBarsSection config={config} onChange={onChange} />
+
+          <DoubleSharpBaseSection config={config} onChange={onChange} />
+
+          <ClimaxExitSection config={config} onChange={onChange} />
+
+          <ChopGuardSection config={config} onChange={onChange} />
+
+          <RetraceGuardSection config={config} onChange={onChange} />
+
+          <TrendDaySection config={config} onChange={onChange} />
 
           {/* Pivot-only market-structure classifier (utils/marketStructure). Read by the
               Market-step Pivot Structure gate, leg-pattern structure clauses, hook

@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
+import { Play } from 'lucide-react';
 import { CartesianGrid, Cell, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   type ReportFilter, type ReportTrade,
@@ -15,7 +16,11 @@ interface Props {
   thresholdR: number;
   onThresholdChange: (r: number) => void;
   onDrill: (filters: ReportFilter[]) => void;
-  onJump: (tsSec: number) => void;
+  /** Scatter filter "Given back ≥ X R" (0 = all) — owned by StrategyReport so the trade list follows it. */
+  minGivebackR: number;
+  onMinGivebackChange: (r: number) => void;
+  /** Step through these trades on the chart, starting at `startId` (null = first). */
+  onReview: (rows: ReportTrade[], startId: string | null) => void;
 }
 
 function Kpi({ label, value, sub, tone = 'text-gray-800', title }: { label: string; value: string; sub?: string; tone?: string; title?: string }) {
@@ -39,7 +44,7 @@ function ScatterTip({ active, payload, thresholdR }: { active?: boolean; payload
       <div className="text-gray-600">{givebackLabel(t.scenario, thresholdR)}</div>
       <div className="text-gray-600">Peak {fmtR(t.mfeR)} ({fmtMoney(t.mfeRs ?? 0)}) → final {fmtR(t.finalR)} ({fmtMoney(t.grossPnl)})</div>
       <div className="text-gray-600">Given back {fmtMoney(-(t.givebackRs ?? 0))} · exit {t.exitRule}</div>
-      <div className="text-gray-400">Click to open on the chart</div>
+      <div className="text-gray-400">Click to review on the chart from this trade</div>
     </div>
   );
 }
@@ -48,10 +53,9 @@ function ScatterTip({ active, payload, thresholdR }: { active?: boolean; payload
  * Peak open profit vs what each trade kept. Peak = best high/low strictly between the entry
  * and exit bars (utils/strategyReport attachExcursions); all ₹ here are GROSS of charges.
  */
-export function GivebackSection({ rows, thresholdR, onThresholdChange, onDrill, onJump }: Props) {
+export function GivebackSection({ rows, thresholdR, onThresholdChange, onDrill, minGivebackR, onMinGivebackChange, onReview }: Props) {
   const g = useMemo(() => computeGiveback(rows), [rows]);
-  // Scatter-only filter: show trades that gave back ≥ minGivebackR (peak − profit kept, in R). 0 = all.
-  const [minGivebackR, setMinGivebackR] = useState(0);
+  // Scatter filter: show trades that gave back ≥ minGivebackR (peak − profit kept, in R). 0 = all.
   const allPoints = useMemo<Point[]>(
     () => rows.filter(t => t.mfeR !== null && t.finalR !== null).map(t => ({ x: t.mfeR!, y: t.finalR!, t })),
     [rows],
@@ -60,6 +64,7 @@ export function GivebackSection({ rows, thresholdR, onThresholdChange, onDrill, 
     () => minGivebackR > 0 ? allPoints.filter(p => p.x - Math.max(p.y, 0) >= minGivebackR) : allPoints,
     [allPoints, minGivebackR],
   );
+  const pointRows = useMemo(() => points.map(p => p.t), [points]);
   const maxX = points.reduce((m, p) => Math.max(m, p.x), 0);
 
   if (g.measured === 0) {
@@ -163,12 +168,20 @@ export function GivebackSection({ rows, thresholdR, onThresholdChange, onDrill, 
             Given back ≥
             <input
               type="number" min={0} step={0.5} value={minGivebackR}
-              onChange={e => { const v = Number(e.target.value); if (v >= 0) setMinGivebackR(v); }}
+              onChange={e => { const v = Number(e.target.value); if (v >= 0) onMinGivebackChange(v); }}
               className="w-14 border border-gray-300 rounded px-1 py-0.5 text-[10px] text-gray-800"
             />
             R
             <span className="text-gray-400 tabular-nums">· {points.length}/{allPoints.length} trades</span>
           </label>
+          <button
+            onClick={() => onReview(pointRows, null)}
+            disabled={points.length === 0}
+            className="flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-600 text-white text-[10px] disabled:opacity-40"
+            title="Step through every trade in this scatter on the chart (newest first): entry, peak and exit are marked"
+          >
+            <Play size={10} /> Review all {points.length} on chart
+          </button>
         </div>
         <ResponsiveContainer width="100%" height={220}>
           <ScatterChart margin={{ top: 6, right: 8, left: -16, bottom: 4 }}>
@@ -184,7 +197,7 @@ export function GivebackSection({ rows, thresholdR, onThresholdChange, onDrill, 
               isAnimationActive={false}
               onClick={(d: unknown) => {
                 const p = (d as { payload?: Point })?.payload;
-                if (p) onJump(p.t.entryTsSec);
+                if (p) onReview(pointRows, p.t.id);
               }}
               className="cursor-pointer"
             >
