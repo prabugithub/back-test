@@ -17,6 +17,9 @@ import { getStructureSegments, getSwingPointsAt, getTrendlinesAt, resolveTrendli
 import { drawMarketStructure } from './chart/drawMarketStructure';
 import { drawTrendlines } from './chart/drawTrendlines';
 import { drawMajorSwings } from './chart/drawMajorSwings';
+import { drawSwingSides } from './chart/drawSwingSides';
+import { swingSidesAt } from '../utils/swingSides';
+import { useSwingSidesSettings } from '../stores/swingSidesSettings';
 import { drawReviewOverlay } from './chart/drawReviewOverlay';
 import { resampleCandles } from '../utils/resampler';
 import { useChartDrawings } from '../hooks/useChartDrawings';
@@ -203,6 +206,15 @@ export function AdvancedChart({
     const degree = resolveTrendlineParams(autoBacktestConfig).degree;
     return getSwingPointsAt(structureSource, end, 0, autoBacktestConfig, degree);
   }, [activeIndicators, structureSource, candles, currentIndex, autoBacktestConfig]);
+
+  // Swing sides (prominence left/right moves) as of the last shown bar — same full-array
+  // source as the structure layer; swingSidesAt reads nothing after `end`.
+  const swingSidesParams = useSwingSidesSettings(s => s.params);
+  const memoizedSwingSides = useMemo(() => {
+    if (!activeIndicators.includes('swingSides') || structureSource.length === 0) return [];
+    const end = structureSource === candles ? currentIndex : structureSource.length - 1;
+    return swingSidesAt(structureSource, end, swingSidesParams);
+  }, [activeIndicators, structureSource, candles, currentIndex, swingSidesParams]);
 
   const memoizedAlBrooks = useMemo(() => {
     if (!activeIndicators.includes('alBrooks') || visibleCandles.length === 0) return [];
@@ -421,7 +433,12 @@ export function AdvancedChart({
     if (memoizedMajorSwings.length > 0) {
       drawMajorSwings(ctx, chart, series, structureSource, memoizedMajorSwings);
     }
-  }, [chart, series, visibleCandles, activeIndicators, showMarkers, showPivotRR, memoizedPivots, isSecondary, secondaryTimeframe, chartId, highlightTimestamp, reviewOverlay, selectedSegment, memoizedStructure, memoizedTrendlines, memoizedMajorSwings, structureSource]);
+
+    // 8. Swing sides (Indicators → Swing Sides).
+    if (memoizedSwingSides.length > 0) {
+      drawSwingSides(ctx, chart, series, structureSource, memoizedSwingSides);
+    }
+  }, [chart, series, visibleCandles, activeIndicators, showMarkers, showPivotRR, memoizedPivots, isSecondary, secondaryTimeframe, chartId, highlightTimestamp, reviewOverlay, selectedSegment, memoizedStructure, memoizedTrendlines, memoizedMajorSwings, memoizedSwingSides, structureSource]);
 
   const {
     clearDrawings,

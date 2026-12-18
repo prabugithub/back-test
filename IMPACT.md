@@ -739,6 +739,16 @@ Al Brooks-style dynamic exit management for **auto-entered backtest positions on
 
 ---
 
+## Swing Sides overlay (`utils/swingSides/`, `drawSwingSides.ts`, `swingSidesSettings.ts`) — new, display only
+
+- **Detector** `swingSidesAt(candles, end, params)` / `swingSideAt(candles, bar, kind, end, maxBars)`: prominence-style left/right sides of swing highs and lows. Previous/next bigger extreme via monotonic stacks, lowest-low / highest-high via sparse tables, cached per candle array in a `WeakMap` (O(n log n) once, O(n) per query). Reads only bars ≤ `end` (checked by `scripts/swingSidesSmoke.ts`, along with a brute-force comparison). Independent of `indicators.ts` pivots and `PivotOptions`; changing pivot settings does not move it.
+- **Shape and quality fields** on `SwingSide`: `leftSlope`/`rightSlope` (%/bar), `leftAvgCandle`/`rightAvgCandle` (average high − low of each side's own candles, from a range prefix sum in the precompute), `leftAngle`/`rightAngle`/`apexAngle` (degrees; move per bar vs the side's own average candle), `wickPct`, `pushPct` (null until bar apex+`reversalBars` exists), `breakBar` (first close beyond the reversal candle within `reversalBars`). No indicators (no ATR). Filters are in `SwingSidesParams`; left/wick/push failures and a missed break (`requireBreak`, window printed) drop the swing, right-side failures keep an open swing as forming. `confirmed` also requires the K-bar window to have printed. The settings store `merge` keeps only keys present in `DEFAULT_SWING_SIDES_PARAMS`, so removed settings saved in the browser drop out.
+- **Settings** live in their own zustand store (`stores/swingSidesSettings.ts`, persisted to localStorage key `swing-sides-settings`). Not in `sessionStore`, not in `AutoBacktestConfig`, not saved to Firestore.
+- **Wiring in existing files:** `ChartToolbar.tsx` adds `'swingSides'` to the `Indicator` union, the indicator list entry, and renders the `<SwingSidesSettings />` dropdown while it is active. `AdvancedChart.tsx` adds `memoizedSwingSides` (same `structureSource` / `currentIndex` cut as Major Swings) and draw step 8 in `handleCustomRender` (added to its deps). `'swingSides'` is stored in `primaryIndicators` / `secondaryIndicators` like any other indicator id.
+- Live mode: `structureSource` is a new array each tick, so the precompute re-runs per tick (O(n log n)).
+
+---
+
 ## `PageNavTabs.tsx` (new) — cross-page navigation + mount-once/hide-don't-unmount state persistence
 
 Follow-up to the `TradeHistoryDialog` full-page conversion above: the four full-page views (Chart, Trade Log, Backtest, Dashboard) previously had ad-hoc, one-directional navigation (each dialog's own boolean state in `App.tsx` or, for `AutoBacktestPanel`, local state buried in `PlaybackControls`; "Dashboard" was reachable from Trade History but Backtest wasn't reachable from either). This introduced a single `ActivePage` union (`'chart' | 'tradeLog' | 'backtest' | 'dashboard'`) and a shared `PageNavTabs` pill-switcher component so every page is reachable directly from every other page's header, and so a page's internal state (scroll position, expanded rows, filters, search text, sub-tabs) survives navigating away and back instead of resetting.
