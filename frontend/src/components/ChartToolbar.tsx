@@ -19,12 +19,13 @@ import {
   Ruler
 } from 'lucide-react';
 import { useSessionStore } from '../stores/sessionStore';
+import { SwingSidesSettings } from './chart/SwingSidesSettings';
 import { calculatePivotPoints } from '../utils/indicators';
 import { analyzeMarketStructure } from '../utils/pivotAnalysis';
 import { resolvePivotOptions } from '../utils/autoBacktestEngine';
 import { describeStructure, getStructureAt, getTrendStrengthAt } from '../utils/marketStructure';
 import { LayoutGrid } from 'lucide-react';import { type DrawingTool } from '../types';
-export type Indicator = 'none' | 'sma21' | 'sma60' | 'ema21' | 'ema60' | 'pivotPoints' | 'alBrooks' | 'marketStructure' | 'trendlines' | 'majorSwings';
+export type Indicator = 'none' | 'sma21' | 'sma60' | 'ema21' | 'ema60' | 'pivotPoints' | 'alBrooks' | 'marketStructure' | 'trendlines' | 'majorSwings' | 'swingSides';
 
 interface ChartToolbarProps {
   activeTool: DrawingTool;
@@ -126,6 +127,7 @@ export function ChartToolbar({
     { id: 'marketStructure', label: 'Market Structure (exp.)', color: '#2563EB' },
     { id: 'trendlines', label: 'Trendlines (pivot)', color: '#DC2626' },
     { id: 'majorSwings', label: 'Major Swings', color: '#7C3AED' },
+    { id: 'swingSides', label: 'Swing Sides (L/R %)', color: '#D97706' },
   ];
 
   return (
@@ -264,6 +266,8 @@ export function ChartToolbar({
           )}
         </div>
       </div>
+
+      {activeIndicators.includes('swingSides') && <SwingSidesSettings />}
 
       {/* Market Structure (Bubbles Only) */}
       <div className="hidden md:flex items-center gap-1.5 ml-auto border-l pl-3 border-gray-100 h-8">

@@ -217,6 +217,27 @@ Toggle it under Indicators → **Trendlines (pivot)**. It draws the major trendl
 - **Trade records:** every auto entry is stamped with `tlStrengthAtEntry`, `tlSupDistAtEntry`, `tlResDistAtEntry`, `tlChannelAtEntry` and `tlSetupAtEntry`. These appear in the trade popup's raw record, and the entry reason is tagged `TL-bounce` / `TL-retest` / `TL-failed-BO`.
 - **Tests:** `npm run backtest:trendline`.
 
+### Swing Sides (L/R %) — left and right move of every swing
+
+Indicators → **Swing Sides (L/R %)**. Display only: the backtest engine does not read it.
+
+For every swing high, the **left side** runs back from the high until a bar with an equal or higher high; its lowest low is where the left side starts. The **right side** runs forward until a higher high; its lowest low is where the right side ends. Swing lows are the mirror. No pivot rule is involved, so a swing the pivot detector misses still gets its sides.
+
+- **Left %** = (high − left low) / left low. **Right %** = (high − right low) / high. Each side also shows its bar count. Label: `L 3.1% 12b · R 2.0% 8b`.
+- **Nesting:** every swing is measured at every scale. A small swing sits inside the side of a bigger one, and both are drawn when they pass the filters.
+- **Forming / open:** as of the current replay bar. A right side that has not moved **Confirm%** yet is dashed and labelled `forming`. `(open)` means confirmed but no bigger extreme has printed yet, so the right side can still grow. Nothing after the current bar is read.
+- **Second label line:** `∠96° · 0.26/0.25 %/b · wick 40% · push 0.8% · break +2b`, meaning apex angle, left/right slope, and reversal quality.
+- **No indicators:** everything is read from the candles of the swing itself.
+- **Small swings:** set Left % and Right % to 0 and every local high and low is shown. The filters only pick which ones you see.
+- **Settings** (the **Swing Sides** dropdown in the chart toolbar while the indicator is on; saved in the browser, not in the session):
+  - *Size:* Left % ≥, Right % ≥, Confirm %, Max bars (cap on each side's span, 0 = none).
+  - *Candles:* Left bars ≥, Right bars ≥ (candles from side start to the reversal point, and from it to side end).
+  - *Slope & angle:* min/max %/bar per side (max 0 = no limit), and Apex ° range. A side's angle compares its move per bar with the average size (high − low) of that side's own candles: about 45° means each bar moved price by a full candle (clean, no overlap); a small angle means overlapping, grinding candles. Apex angle = 180 − left angle − right angle: small = sharp (Λ), large = flat. A clean move on both sides gives about 90°. It uses the straight line from side start to apex.
+  - *Reversal quality:* Wick % ≥ (rejection wick of the reversal candle, % of its range), Push % ≥ (how far the close K bars after the reversal is from the reversal price, %), and **Break** (require a candle within K bars to close below the reversal candle's low, above its high for a swing low). K bars is settable.
+  - Highs / Lows / both, `Forming`, Reset.
+- **Which filters can change later:** left-side, wick and push filters are final once their bars print, so a swing that fails them is dropped. Right-side filters (Right %, Right bars, right slope, apex angle) and Break before its K bars have printed can still change while the right side is open: such a swing is shown dashed as forming until it passes, and dropped if the side closes without passing.
+- Code: `utils/swingSides/` (detector), `components/chart/drawSwingSides.ts` (layer), `components/chart/SwingSidesSettings.tsx`, `stores/swingSidesSettings.ts`. Test: `npx tsx scripts/swingSidesSmoke.ts`.
+
 ### Al Brooks H/L System
 
 Pullback counting for trend-following setups.
